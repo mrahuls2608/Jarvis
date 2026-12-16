@@ -23,28 +23,35 @@ jobs:
       - name: Load signing key
         env:
           KEYSTORE_B64: ${{ secrets.JARVIS_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/jarvis.jks"
-            echo "JARVIS_KEYSTORE=$RUNNER_TEMP/jarvis.jks" >> "$GITHUB_ENV"
+            echo "JARVIS_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
           else
-            echo "No signing key secret; using a throwaway debug key."
+            echo "No signing key secret: making a one-off key for this build."
+            PW=$(openssl rand -hex 16)
+            echo "::add-mask::$PW"
+            keytool -genkeypair -keystore "$RUNNER_TEMP/jarvis.jks" -storetype PKCS12 -alias jarvis \
+              -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PW" -keypass "$PW" -dname "CN=Jarvis"
+            echo "JARVIS_KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
           fi
+          echo "JARVIS_KEYSTORE=$RUNNER_TEMP/jarvis.jks" >> "$GITHUB_ENV"
 
       - name: Build APK
-        env:
-          JARVIS_KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
-        run: ./gradlew --no-daemon assembleDebug
+        run: |
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk Jarvis.apk
 
       - name: Check APK
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
-          $BT/aapt2 dump badging app/build/outputs/apk/debug/app-debug.apk | grep -E "package:|sdkVersion|targetSdk|testOnly|native-code" || true
-          $BT/apksigner verify --verbose app/build/outputs/apk/debug/app-debug.apk | head -8
+          $BT/aapt2 dump badging Jarvis.apk | grep -E "package:|SdkVersion|debuggable|testOnly" || true
+          $BT/apksigner verify --verbose Jarvis.apk | head -8
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Jarvis-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: Jarvis.apk
           retention-days: 30
