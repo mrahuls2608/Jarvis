@@ -1,7 +1,7 @@
 #!/bin/bash
 set -x
 P=com.jarvis.drive
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/full/debug/app-full-debug.apk
 adb shell am start -n $P/.MainActivity
 sleep 8
 adb exec-out screencap -p > shot1.png

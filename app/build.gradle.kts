@@ -13,8 +13,8 @@ android {
         applicationId = "com.jarvis.drive"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "3.2"
+        versionCode = 7
+        versionName = "3.3"
     }
 
     // A permanent key (stored as a GitHub secret) lets new versions install over old ones.
@@ -32,6 +32,19 @@ android {
                 enableV2Signing = true
                 enableV3Signing = true
             }
+        }
+    }
+
+    // full: offline voice engine built in (about 54 MB).
+    // lite: uses the phone's own speech recogniser; small, and a separate app
+    //       (com.jarvis.drive.lite), so nothing already installed can block it.
+    flavorDimensions += "voice"
+    productFlavors {
+        create("full") { dimension = "voice" }
+        create("lite") {
+            dimension = "voice"
+            applicationIdSuffix = ".lite"
+            versionNameSuffix = "-lite"
         }
     }
 
@@ -74,14 +87,14 @@ kotlin {
 
 dependencies {
     // Offline speech recognition for the always-on command listener.
-    implementation("net.java.dev.jna:jna:5.13.0@aar")
-    implementation("com.alphacephei:vosk-android:0.3.47@aar")
+    "fullImplementation"("net.java.dev.jna:jna:5.13.0@aar")
+    "fullImplementation"("com.alphacephei:vosk-android:0.3.47@aar")
     testImplementation("junit:junit:4.13.2")
 }
 
 // The offline voice model (~40 MB, Apache 2.0) is downloaded at build time, not stored in git.
 val voskModel = "vosk-model-small-en-us-0.15"
-val modelDir = file("src/main/assets/model-en-us")
+val modelDir = file("src/full/assets/model-en-us")
 val downloadVoskModel by tasks.registering {
     description = "Downloads the offline speech model into the app's assets."
     outputs.dir(modelDir)
