@@ -91,13 +91,17 @@ class CloudFaceView @JvmOverloads constructor(
         canvas.drawOval(oval, shadow)
 
         // Halo behind the cloud (stronger while listening/speaking).
+        // Green while Jarvis is off or stopped, red while it is on and listening.
+        val on = !sleeping
+        val tint = if (on) 0xFFFF8A8A.toInt() else 0xFF9BF0B4.toInt()
         val halo = when (state) {
             JarvisState.OFF, JarvisState.STANDBY -> 0.35f
             JarvisState.SPEAKING -> 0.75f + 0.2f * sin(t * 6f)
             else -> 0.6f + level * 0.3f
         }
         glow.shader = RadialGradient(cx, cy, r * 2.3f,
-            intArrayOf(Color.argb((halo * 200).toInt(), 255, 255, 255), Color.argb(0, 255, 255, 255)),
+            intArrayOf(Color.argb((halo * 200).toInt(), Color.red(tint), Color.green(tint), Color.blue(tint)),
+                Color.argb(0, Color.red(tint), Color.green(tint), Color.blue(tint))),
             null, Shader.TileMode.CLAMP)
         canvas.drawCircle(cx, cy, r * 2.3f, glow)
 
@@ -113,9 +117,10 @@ class CloudFaceView @JvmOverloads constructor(
             path.addCircle(cx + cos(a).toFloat() * r * 0.62f, cy + sin(a).toFloat() * r * 0.62f, r * 0.58f * wobble, Path.Direction.CW)
         }
         body.shader = RadialGradient(cx - r * 0.35f, cy - r * 0.45f, r * 2.1f,
-            intArrayOf(0xFFFFFFFF.toInt(), 0xFFF4F8FF.toInt(), 0xFFD5E3F7.toInt()),
+            if (on) intArrayOf(0xFFFFE3E3.toInt(), 0xFFFF8F8F.toInt(), 0xFFE5484D.toInt())
+            else intArrayOf(0xFFE6FFEE.toInt(), 0xFF8EE6AA.toInt(), 0xFF34B465.toInt()),
             floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-        body.setShadowLayer(r * 0.18f, 0f, r * 0.08f, 0x40285A99)
+        body.setShadowLayer(r * 0.18f, 0f, r * 0.08f, if (on) 0x50A01E24 else 0x40186B38)
         canvas.drawPath(path, body)
         body.clearShadowLayer()
         shine.shader = RadialGradient(cx - r * 0.55f, cy - r * 0.75f, r * 0.55f,

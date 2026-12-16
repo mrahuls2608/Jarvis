@@ -91,7 +91,13 @@ class MainActivity : Activity() {
         buildChips()
 
         bigButton.setOnClickListener { toggleDrivingMode() }
-        face.setOnClickListener { toggleDrivingMode() }
+        face.setOnClickListener {
+            // Green cloud = off or stopped, red cloud = on. A tap flips it.
+            if (DrivingService.isRunning && JarvisSession.state == JarvisState.STANDBY) {
+                startService(Intent(this, DrivingService::class.java)
+                    .setAction(DrivingService.ACTION_TEXT).putExtra(DrivingService.EXTRA_TEXT, "start"))
+            } else toggleDrivingMode()
+        }
         face.defaultFocusHighlightEnabled = false
         face.isFocusable = false
         findViewById<View>(R.id.sendButton).setOnClickListener { send() }
