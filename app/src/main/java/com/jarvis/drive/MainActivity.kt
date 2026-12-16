@@ -81,8 +81,10 @@ class MainActivity : Activity() {
         orb.setOnClickListener { toggleDrivingMode() }
         micButton.setOnClickListener { toggleDrivingMode() }
         findViewById<View>(R.id.sendButton).setOnClickListener { send() }
-        input.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_SEND) { send(); true } else false
+        input.setOnEditorActionListener { _, actionId, event ->
+            val enter = event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER &&
+                event.action == android.view.KeyEvent.ACTION_DOWN
+            if (actionId == EditorInfo.IME_ACTION_SEND || enter) { send(); true } else false
         }
         permissionsButton.setOnClickListener { requestPermissions(runtimePermissions, REQ_PERMISSIONS) }
         notificationButton.setOnClickListener {
