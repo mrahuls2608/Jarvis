@@ -40,6 +40,15 @@ object JarvisSession {
         onChange?.invoke()
     }
 
+    /** Use the built-in offline listener instead of the phone's recogniser (setting; off by default). */
+    fun useOfflineListener(context: Context): Boolean =
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("offline_listener", false)
+
+    fun setUseOfflineListener(context: Context, on: Boolean) {
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("offline_listener", on).apply()
+        onChange?.invoke()
+    }
+
     fun setWakeWordOnly(context: Context, on: Boolean) {
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("wake_word_only", on).apply()
         onChange?.invoke()

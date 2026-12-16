@@ -25,6 +25,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
+import android.widget.Toast
 import android.widget.TextView
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -45,6 +46,7 @@ class MainActivity : Activity() {
     private lateinit var statusDot: View
     private lateinit var wakeSwitch: Switch
     private lateinit var btSwitch: Switch
+    private lateinit var offlineSwitch: Switch
     private lateinit var wakeHint: TextView
     private lateinit var setupCard: View
     private lateinit var permissionsButton: View
@@ -83,6 +85,7 @@ class MainActivity : Activity() {
         statusDot = findViewById(R.id.statusDot)
         wakeSwitch = findViewById(R.id.wakeSwitch)
         btSwitch = findViewById(R.id.btSwitch)
+        offlineSwitch = findViewById(R.id.offlineSwitch)
         wakeHint = findViewById(R.id.wakeHint)
         setupCard = findViewById(R.id.setupCard)
         permissionsButton = findViewById(R.id.permissionsButton)
@@ -121,6 +124,13 @@ class MainActivity : Activity() {
         }
         btSwitch.isChecked = JarvisSession.useBluetoothMic(this)
         btSwitch.setOnCheckedChangeListener { _, on -> JarvisSession.setUseBluetoothMic(this, on) }
+        offlineSwitch.isChecked = JarvisSession.useOfflineListener(this)
+        offlineSwitch.setOnCheckedChangeListener { _, on ->
+            JarvisSession.setUseOfflineListener(this, on)
+            if (DrivingService.isRunning) {
+                Toast.makeText(this, "Takes effect next time you tap START.", Toast.LENGTH_SHORT).show()
+            }
+        }
         permissionsButton.setOnClickListener { requestPermissions(runtimePermissions, REQ_PERMISSIONS) }
         notificationButton.setOnClickListener {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))

@@ -70,7 +70,10 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             onLevel = { speaking -> JarvisSession.level(if (speaking) 0.7f else 0f) },
             onProblem = { msg -> handler.post { reportProblem(msg) } },
             onNotACommand = { handler.post { if (!standby && mode == Mode.COMMANDS) JarvisSession.hint("I heard you, but that's not a command I know. Say \"help\".") } })
-        commands.prepare(
+        if (!JarvisSession.useOfflineListener(this)) {
+            // Default: the phone's own speech recogniser (works on every phone).
+            modelFailed = true
+        } else commands.prepare(
             onReady = { modelReady = true; maybeGreet() },
             onFailed = {
                 modelFailed = true
@@ -386,7 +389,10 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             else -> assistant.understand(heard)
         }
         if (understood == null) {
-            if (kind == Listen.COMMANDS) listenForCommands() else say(Reply("Sorry, I didn't catch that. Say help to hear what I can do."))
+            if (kind == Listen.COMMANDS) {
+                JarvisSession.hint("I heard \"${heard.first()}\", but that's not a command. Say \"help\".")
+                listenForCommands()
+            } else say(Reply("Sorry, I didn't catch that. Say help to hear what I can do."))
             return
         }
         JarvisSession.add(true, understood.first.replaceFirstChar { it.uppercase() })
