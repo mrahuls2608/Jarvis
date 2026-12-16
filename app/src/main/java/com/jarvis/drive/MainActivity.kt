@@ -123,6 +123,8 @@ class MainActivity : Activity() {
         }
         wakeSwitch.isChecked = JarvisSession.wakeWordOnly(this)
         updateWakeHint()
+        findViewById<View>(R.id.wakeEdit).setOnClickListener { editWakeWord() }
+        findViewById<View>(R.id.wakeTitle).setOnClickListener { editWakeWord() }
         wakeSwitch.setOnCheckedChangeListener { _, on ->
             JarvisSession.setWakeWordOnly(this, on)
             updateWakeHint()
@@ -179,11 +181,40 @@ class MainActivity : Activity() {
     }
 
     private fun updateWakeHint() {
+        val wake = JarvisSession.wakeWord(this).split(" ").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+        findViewById<TextView>(R.id.wakeTitle).text = "Only when I say “$wake”"
         wakeHint.text = if (wakeSwitch.isChecked) {
-            "On: start every command with “Jarvis”, e.g. “Jarvis, next song”."
+            "On: start every command with “$wake”, e.g. “$wake, next song”."
         } else {
-            "Off: it reacts to its commands only and ignores other talk."
+            "Off: it reacts to its commands only and ignores other talk. “$wake” on its own makes me listen to anything."
         }
+    }
+
+    /** Type your own wake word ("Friday", "daddy's home", anything). You can also say "change wake word". */
+    private fun editWakeWord() {
+        val field = EditText(this).apply {
+            setText(JarvisSession.wakeWord(this@MainActivity))
+            setSelection(text.length)
+            hint = "e.g. Friday, daddy's home"
+            isSingleLine = true
+        }
+        val box = LinearLayout(this).apply { setPadding(dp(22), dp(8), dp(22), 0); addView(field) }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Your wake word")
+            .setMessage("Say it to get my attention. “Jarvis” always works too.")
+            .setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                val phrase = CommandParser.normalizeWake(field.text.toString())
+                if (phrase.isNotEmpty()) {
+                    JarvisSession.setWakeWord(this, phrase)
+                    updateWakeHint()
+                    if (DrivingService.isRunning) {
+                        Toast.makeText(this, "The offline listener picks it up next time you tap START.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     // ---------- Actions ----------
@@ -246,6 +277,24 @@ class MainActivity : Activity() {
 
     private val clearHint = Runnable { render() }
 
+    private var typedText = ""
+    private var typer: android.animation.ValueAnimator? = null
+
+    /** Jarvis's reply appears letter by letter, like it's being said. */
+    private fun typeOut(text: String) {
+        if (text == typedText) {
+            if (typer?.isRunning != true) lastReply.text = text
+            return
+        }
+        typedText = text
+        typer?.cancel()
+        typer = android.animation.ValueAnimator.ofInt(0, text.length).apply {
+            duration = (text.length * 28L).coerceIn(150L, 1600L)
+            addUpdateListener { lastReply.text = text.substring(0, it.animatedValue as Int) }
+            start()
+        }
+    }
+
     private fun render() {
         val state = JarvisSession.state
         if (state != renderedState) {
@@ -254,8 +303,9 @@ class MainActivity : Activity() {
             wave.state = state
             renderStatus(state)
         }
-        JarvisSession.messages.lastOrNull { !it.fromUser }?.let { lastReply.text = it.text }
+        JarvisSession.messages.lastOrNull { !it.fromUser }?.let { typeOut(it.text) }
         JarvisSession.currentHint()?.let {
+            typer?.cancel()
             lastReply.text = it
             lastReply.removeCallbacks(clearHint)
             lastReply.postDelayed(clearHint, 5100)
@@ -324,7 +374,11 @@ class MainActivity : Activity() {
             val isNew = grew && i == messages.lastIndex
             chatList.addView(if (m.fromUser) userRow(m.text, m.time, isNew) else jarvisRow(m.text, m.time, isNew))
         }
-        if (state == JarvisState.HEARING || state == JarvisState.THINKING) {
+        val live = JarvisSession.liveText
+        if (state == JarvisState.HEARING && live.isNotBlank() && live != "…") {
+            // Your words appear in the chat as you speak them.
+            chatList.addView(userRow(live, System.currentTimeMillis(), false).apply { alpha = 0.65f })
+        } else if (state == JarvisState.HEARING || state == JarvisState.THINKING) {
             chatList.addView(dotsRow())
         }
         if (messages.size > 1) {

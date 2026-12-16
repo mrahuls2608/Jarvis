@@ -126,12 +126,15 @@ class Assistant(
     private val navigation: Navigation,
     private val now: () -> Date = { Date() },
     private val clockMillis: () -> Long = { System.currentTimeMillis() },
+    /** Saves a new wake word (the only thing Jarvis keeps, as a setting). */
+    private val onWakeWordChange: (String) -> Unit = {},
 ) {
     private data class PendingCall(val contact: Contact, val askedAt: Long)
     private data class PendingChoice(val options: List<Contact>, val sim: Int?, val askedAt: Long)
 
     private var pending: PendingCall? = null
     private var choice: PendingChoice? = null
+    private var wakeAskedAt: Long? = null
 
     val isWaitingForSim: Boolean get() = currentPending() != null
     val isWaitingForChoice: Boolean get() = currentChoice() != null
@@ -141,6 +144,22 @@ class Assistant(
 
     /** Picks the first guess that is a command right now: (what was heard, the command). */
     fun understand(heard: List<String>): Pair<String, Command>? {
+        // Waiting for a new wake word: whatever you say next is it (unless "cancel").
+        wakeAskedAt?.let { at ->
+            if (clockMillis() - at <= PENDING_TIMEOUT_MS) {
+                val text = heard.firstOrNull { it.isNotBlank() } ?: return null
+                if (CommandParser.parse(text) == Command.Cancel) return text to Command.Cancel
+                return text to Command.SetWakeWord(text.trim())
+            }
+            wakeAskedAt = null
+        }
+        // Waiting for "SIM 1 or SIM 2?": accept it however it's said ("go with SIM1", "the first one").
+        if (currentPending() != null) {
+            for (text in heard) {
+                if (CommandParser.parse(text) == Command.Cancel) return text to Command.Cancel
+                CommandParser.simAnswer(text)?.let { return text to Command.ChooseSim(it) }
+            }
+        }
         currentChoice()?.let { c ->
             for (text in heard) {
                 if (CommandParser.parse(text) == Command.Cancel) return text to Command.Cancel
@@ -174,9 +193,10 @@ class Assistant(
         Command.NextTurn -> nextTurn()
         is Command.Call -> call(command)
         is Command.ChooseSim -> chooseSim(command.sim)
-        Command.Cancel -> if (currentPending() != null || currentChoice() != null) {
-            pending = null; choice = null; Reply("Okay, cancelled.")
+        Command.Cancel -> if (currentPending() != null || currentChoice() != null || wakeAskedAt != null) {
+            pending = null; choice = null; wakeAskedAt = null; Reply("Okay, cancelled.")
         } else null
+        is Command.SetWakeWord -> setWakeWord(command.phrase)
         Command.StopDrivingMode -> {
             pending = null; choice = null
             Reply("Driving mode off. Drive safe.", stopDrivingMode = true)
@@ -184,7 +204,8 @@ class Assistant(
         Command.Help -> Reply(
             "You can say: next song, play music, pause music, volume up, call, " +
                 "what's the time, or when is the next turn. Or say Jarvis, then anything. " +
-                "Say stop to make me go quiet, and start to wake me up."
+                "Say stop to make me go quiet, and start to wake me up. " +
+                "To change my wake word, say change wake word."
         )
         Command.Wake -> Reply("Yes?", listen = Listen.ANYTHING)
         Command.Standby -> {
@@ -193,6 +214,35 @@ class Assistant(
         }
         Command.Resume -> Reply("I'm back. Listening.", standby = false)
         Command.AskWhoToCall -> Reply("Who should I call?", listen = Listen.NAME)
+    }
+
+    private fun setWakeWord(phrase: String?): Reply {
+        val clean = phrase?.let { CommandParser.normalizeWake(it) }.orEmpty()
+        if (clean.isEmpty() || clean.split(" ").size > 5) {
+            wakeAskedAt = clockMillis()
+            return Reply("What should my new wake word be?", listen = Listen.ANYTHING)
+        }
+        wakeAskedAt = null
+        onWakeWordChange(clean)
+        return Reply("Done. Say $clean to wake me.")
+    }
+
+    /**
+     * Didn't understand while waiting on a question: ask the question again, and keep waiting
+     * (the conversation isn't forgotten). Returns null when nothing is pending.
+     */
+    fun notUnderstood(): Reply? {
+        currentPending()?.let { p ->
+            pending = p.copy(askedAt = clockMillis())
+            return Reply("Sorry, SIM 1 or SIM 2?")
+        }
+        currentChoice()?.let { c ->
+            choice = c.copy(askedAt = clockMillis())
+            val names = c.options.map { it.name }
+            return Reply("Sorry, which one? " + names.dropLast(1).joinToString(", ") + " or " + names.last() + "?", listen = Listen.CHOICE)
+        }
+        if (wakeAskedAt != null) return Reply("What should my new wake word be?", listen = Listen.ANYTHING)
+        return null
     }
 
     private fun nextTurn(): Reply {
@@ -270,6 +320,6 @@ class Assistant(
     }
 
     companion object {
-        const val PENDING_TIMEOUT_MS = 20_000L
+        const val PENDING_TIMEOUT_MS = 60_000L
     }
 }

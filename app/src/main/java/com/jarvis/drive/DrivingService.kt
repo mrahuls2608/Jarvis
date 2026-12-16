@@ -71,17 +71,18 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             onPartial = { text -> JarvisSession.live(text) },
             onProblem = { msg -> handler.post { reportProblem(msg) } },
             onNotACommand = { handler.post { if (!standby && mode == Mode.COMMANDS) JarvisSession.hint("I heard you, but that's not a command I know. Say \"help\".") } })
-        if (!JarvisSession.useOfflineListener(this)) {
-            // Default: the phone's own speech recogniser (works on every phone).
-            modelFailed = true
-            handler.post { maybeGreet() }
-        } else commands.prepare(
-            onReady = { modelReady = true; maybeGreet() },
+        JarvisSession.wakeWord(this) // load your wake word
+        // The offline listener loads in the background. It's used while music plays (it never
+        // pauses your music) or always if you turn it on; otherwise the phone's recogniser.
+        commands.prepare(
+            onReady = { modelReady = true; if (wantOffline()) listenForCommands() },
             onFailed = {
                 modelFailed = true
-                reportProblem("Offline listening isn't working on this phone ($it), so I'll use the phone's recogniser.")
-                maybeGreet()
+                if (JarvisSession.useOfflineListener(this)) {
+                    reportProblem("Offline listening isn't working on this phone ($it), so I'll use the phone's recogniser.")
+                }
             })
+        handler.post { maybeGreet() }
         tts = TextToSpeech(this, this)
         if (JarvisSession.useBluetoothMic(this)) bluetooth.connect()
         handler.postDelayed(watchdog, 2000)
@@ -121,7 +122,21 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     // ---------- Start-up ----------
 
     private var greeted = false
+    /** True while the offline listener (not the phone's recogniser) is the one listening. */
+    private var offlineActive = false
+
+    /** Offline listener if it's ready and either you chose it or music is playing. */
+    private fun wantOffline() = modelReady && (JarvisSession.useOfflineListener(this) || musicPlaying)
+
+    /**
+     * Music is (or was just) playing. Sticky on purpose: the phone's recogniser pauses music while
+     * it listens, so "is music playing right now" would flip back and forth and cause the
+     * play-pause-play loop. Cleared only once the offline listener sees ~6 s without music.
+     */
+    private var musicPlaying = false
+    private var quietTicks = 0
     private var idleTicks = 0
+    private var musicOffTicks = 0
     private var ttsInitDone = false
 
     /**
@@ -129,7 +144,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
      * greeting, so there's no wait for the voice engine.
      */
     private fun maybeGreet() {
-        if (greeted || stopping || !(modelReady || modelFailed)) return
+        if (greeted || stopping) return
         greeted = true
         JarvisSession.add(false, "Driving mode on. I'm listening.")
         beep()
@@ -291,12 +306,18 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             enterCall()
             return
         }
-        if (modelFailed) {
-            // Fallback: the phone's recogniser in a loop (may pause music while it listens).
+        if (audio.isMusicActive) musicPlaying = true
+        if (musicPlaying && modelFailed && !JarvisSession.useOfflineListener(this)) {
+            reportProblem("The offline listener isn't available on this phone, so music may pause briefly while I listen.")
+        }
+        if (!wantOffline()) {
+            // The phone's recogniser, in a loop.
+            offlineActive = false
             listenOnce(Listen.COMMANDS)
             return
         }
-        if (!modelReady) return
+        cancelOneShot()
+        offlineActive = true
         mode = Mode.COMMANDS
         JarvisSession.setState(if (standby) JarvisState.STANDBY else JarvisState.LISTENING)
         updateNotification(when {
@@ -317,10 +338,13 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         }
         // "Only when I say Jarvis": ignore anything not addressed to Jarvis, except the answer
         // to a question Jarvis just asked (SIM 1 / SIM 2 / cancel).
-        val addressed = text.startsWith("jarvis") || text.startsWith("hey jarvis") || text.startsWith("ok jarvis")
+        val addressed = CommandParser.isAddressed(text)
         val answering = assistant.isWaitingForSim || assistant.isWaitingForChoice
         if (JarvisSession.wakeWordOnly(this) && !addressed && !answering) return
-        val understood = assistant.understand(listOf(text)) ?: return
+        val understood = assistant.understand(listOf(text)) ?: run {
+            assistant.notUnderstood()?.let { say(it) }
+            return
+        }
         JarvisSession.add(true, understood.first.replaceFirstChar { it.uppercase() })
         run(understood.second)
     }
@@ -449,6 +473,11 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             else -> assistant.understand(heard)
         }
         if (understood == null) {
+            assistant.notUnderstood()?.let { again ->
+                JarvisSession.add(true, heard.first())
+                say(again)
+                return
+            }
             if (kind == Listen.COMMANDS) {
                 val said = heard.first()
                 if (said.trim().split(Regex("\\s+")).size <= 6 && !JarvisSession.wakeWordOnly(this)) {
@@ -489,6 +518,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun run(command: Command) {
+        if (command == Command.Play || command == Command.NextSong || command == Command.PreviousSong) musicPlaying = true
         JarvisSession.setState(JarvisState.THINKING)
         val reply = try {
             assistant.execute(command)
@@ -535,11 +565,17 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
                     else { val was = bluetooth.active; bluetooth.disconnect(); was }
                 if (changed && mode == Mode.COMMANDS) commands.release()
             }
-            if ((mode == Mode.COMMANDS || mode == Mode.IN_CALL) && modelReady) commands.start()
+            if ((mode == Mode.COMMANDS || mode == Mode.IN_CALL) && offlineActive) commands.start()
             // Phone recogniser: if nothing is listening and Jarvis isn't talking, start listening again.
-            if (modelFailed && greeted && !call && oneShot == null && mode != Mode.SPEAKING) {
+            if (!offlineActive && greeted && !call && oneShot == null && mode != Mode.SPEAKING) {
                 if (++idleTicks >= 2) { idleTicks = 0; listenForCommands() }
             } else idleTicks = 0
+            if (audio.isMusicActive) { musicPlaying = true; quietTicks = 0 }
+            else if (offlineActive && ++quietTicks >= 3) musicPlaying = false
+            // Music stopped and you didn't choose offline: go back to the (more accurate) phone recogniser.
+            if (offlineActive && mode == Mode.COMMANDS && !call && !wantOffline()) {
+                if (++musicOffTicks >= 2) { musicOffTicks = 0; commands.release(); listenForCommands() }
+            } else musicOffTicks = 0
             if (mode == Mode.SPEAKING && afterSpeech.isEmpty()) mode = Mode.COMMANDS
             handler.postDelayed(this, 2000)
         }

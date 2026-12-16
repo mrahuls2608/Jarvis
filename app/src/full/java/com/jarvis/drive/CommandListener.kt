@@ -55,8 +55,11 @@ class CommandListener(
     }
 
     private fun build(m: Model) {
-        val grammar = context.resources.openRawResource(R.raw.grammar).bufferedReader().readText()
-        recognizer = Recognizer(m, SAMPLE_RATE, grammar).apply { setWords(true) }
+        val base = org.json.JSONArray(context.resources.openRawResource(R.raw.grammar).bufferedReader().readText())
+        // Add your own wake word, so the offline listener can hear it too.
+        val wake = CommandParser.wakeWord
+        if (wake != "jarvis") { base.put(wake); base.put("hey $wake") }
+        recognizer = Recognizer(m, SAMPLE_RATE, base.toString()).apply { setWords(true) }
     }
 
     /** Starts (or restarts) listening to the microphone. */

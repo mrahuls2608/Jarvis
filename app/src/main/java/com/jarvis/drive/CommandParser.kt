@@ -25,9 +25,47 @@ sealed class Command {
     object Standby : Command()
     /** "Start": wake up again. */
     object Resume : Command()
+    /** "Change wake word to …" (phrase null = ask for it). */
+    data class SetWakeWord(val phrase: String?) : Command()
 }
 
 object CommandParser {
+
+    /** Your own wake word ("Jarvis" by default; "daddy's home", anything). "Jarvis" always works too. */
+    @Volatile var wakeWord: String = "jarvis"
+        set(value) { field = normalizeWake(value).ifEmpty { "jarvis" } }
+
+    fun normalizeWake(s: String): String = s.lowercase().replace("’", "'")
+        .replace(Regex("[^a-z0-9' ]"), " ").replace(Regex("\\s+"), " ").trim()
+
+    /** True if the sentence starts with the wake word (or "Jarvis"). */
+    fun isAddressed(raw: String): Boolean {
+        val t = normalizeWake(raw)
+        return listOf(wakeWord, "jarvis", "hey jarvis", "ok jarvis", "hey $wakeWord", "ok $wakeWord")
+            .any { t == it || t.startsWith("$it ") }
+    }
+
+    private val wakeChangeRegex = Regex(
+        "^(?:please )?(?:change|set|update|make|switch)(?: my| the| your)? (?:wake ?up(?: word| call| phrase| name)?|wake word|wake phrase|hot ?word|trigger word|call ?sign|name)(?: to| as| into)?(?: (.+))?$"
+    )
+
+    /** Lenient answer to "SIM 1 or SIM 2?": "go with SIM1", "the first one", "sim one please", "2". */
+    fun simAnswer(raw: String): Int? {
+        val t = normalizeWake(raw).replace(Regex("\\b(sim|seem|sym|cim|sin)(\\d)"), "$1 $2")
+        val words = t.split(" ").filter { it.isNotBlank() }
+        if (words.isEmpty() || words.size > 8) return null
+        val one = setOf("1", "one", "won", "first", "1st")
+        val two = setOf("2", "two", "second", "2nd")
+        val simWords = setOf("sim", "seem", "sym", "cim", "sin", "sims", "some")
+        val hasSim = words.any { it in simWords }
+        val ones = words.count { it in one }
+        val twos = words.count { it in two } + if (hasSim) words.count { it == "to" || it == "too" } else 0
+        if (words.any { it == "second" || it == "2nd" }) return 2
+        if (words.any { it == "first" || it == "1st" }) return 1
+        if (ones > 0 && twos == 0) return 1
+        if (twos > 0 && ones == 0) return 2
+        return null
+    }
 
     private val fillerPrefixes = listOf(
         "hey jarvis", "ok jarvis", "okay jarvis", "hi jarvis", "jarvis",
@@ -40,7 +78,7 @@ object CommandParser {
     private const val TWO = "(?:2|two|to|too|second|2nd)"
 
     private val simOnlyRegex = Regex(
-        "^(?:use |using |on |via |with |from |through )?(?:the )?(?:$SIM_WORD\\s*(?:card\\s*)?(?:number\\s*)?)?($ONE|$TWO)(?: sim| one)?$"
+        "^(?:go with |go on |go for |choose |select |take |pick |dial with |call with |call from |call on |use |using |on |via |with |from |through )?(?:the )?(?:$SIM_WORD\\s*(?:card\\s*)?(?:number\\s*)?)?($ONE|$TWO)(?: sim| one)?$"
     )
     private val callRegex = Regex(
         "^(?:make a call to|make a call|place a call to|give a call to|call up|call to|call|phone|dial|ring)\\s+(.+)$"
@@ -56,6 +94,13 @@ object CommandParser {
             .replace(Regex("[^a-z0-9' +]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
+        val custom = wakeWord
+        if (custom != "jarvis") {
+            for (w in listOf("hey $custom", "ok $custom", custom)) {
+                if (s == w) return ""
+                if (s.startsWith("$w ")) { s = s.removePrefix("$w ").trim(); break }
+            }
+        }
         var changed = true
         while (changed) {
             changed = false
@@ -88,7 +133,7 @@ object CommandParser {
         for (len in words.size - 1 downTo 1) {
             for (start in 0..words.size - len) {
                 val cmd = parseExact(words.subList(start, start + len).joinToString(" ")) ?: continue
-                if (cmd is Command.Call || cmd in unsafeInside || cmd is Command.ChooseSim) continue
+                if (cmd is Command.Call || cmd in unsafeInside || cmd is Command.ChooseSim || cmd is Command.SetWakeWord) continue
                 if (len == 1 && cmd !in setOf(Command.Pause, Command.Play, Command.Time, Command.Date)) continue
                 return cmd
             }
@@ -111,8 +156,16 @@ object CommandParser {
     private fun parseExact(raw: String): Command? {
         val plain = raw.lowercase().replace(Regex("[^a-z0-9' ]"), " ").replace(Regex("\\s+"), " ").trim()
         if (plain.matches(Regex("(?:(?:hey|ok|okay|hi|hello) )?jarvis"))) return Command.Wake
+        val wake = wakeWord
+        if (plain == wake || plain == "hey $wake" || plain == "ok $wake") return Command.Wake
+        wakeChangeRegex.matchEntire(plain)?.let { m ->
+            return Command.SetWakeWord(m.groupValues[1].trim().ifEmpty { null })
+        }
         val s = normalize(raw)
         if (s.isEmpty()) return null
+        wakeChangeRegex.matchEntire(s)?.let { m ->
+            return Command.SetWakeWord(m.groupValues[1].trim().ifEmpty { null })
+        }
         if (s in setOf("call", "make a call", "phone call", "call someone", "make a phone call")) return Command.AskWhoToCall
 
         // Stop / start Jarvis itself (check before "stop music").

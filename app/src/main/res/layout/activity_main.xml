@@ -181,6 +181,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:id="@+id/wakeTitle"
                         android:text="Only when I say “Jarvis”"
                         android:textColor="@color/navy"
                         android:textSize="16sp"
@@ -193,6 +194,17 @@
                         android:text="Off: it reacts to its commands only and ignores other talk."
                         android:textColor="@color/muted"
                         android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/wakeEdit"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingTop="6dp"
+                        android:paddingBottom="2dp"
+                        android:text="✎  Change wake word"
+                        android:textColor="#0A6CFF"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
                 </LinearLayout>
 
                 <Switch

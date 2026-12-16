@@ -49,6 +49,18 @@ object JarvisSession {
         onChange?.invoke()
     }
 
+    /** Your wake word (a setting; "jarvis" by default). Also loads it into the parser. */
+    fun wakeWord(context: Context): String =
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("wake_word", "jarvis")!!
+            .also { CommandParser.wakeWord = it }
+
+    fun setWakeWord(context: Context, phrase: String) {
+        CommandParser.wakeWord = phrase
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+            .putString("wake_word", CommandParser.wakeWord).apply()
+        onMain { onChange?.invoke() }
+    }
+
     fun setWakeWordOnly(context: Context, on: Boolean) {
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("wake_word_only", on).apply()
         onChange?.invoke()
@@ -59,11 +71,14 @@ object JarvisSession {
     /** Microphone loudness 0..1, ~10 times a second, for the orb. */
     var onLevel: ((Float) -> Unit)? = null
 
-    fun assistant(context: Context): Assistant = assistant ?: Assistant(
-        AndroidPhone(context.applicationContext),
-        AndroidMedia(context.applicationContext),
-        AndroidNavigation(context.applicationContext),
-    ).also { assistant = it }
+    fun assistant(context: Context): Assistant = assistant ?: context.applicationContext.let { app ->
+        Assistant(
+            AndroidPhone(app),
+            AndroidMedia(app),
+            AndroidNavigation(app),
+            onWakeWordChange = { setWakeWord(app, it) },
+        )
+    }.also { assistant = it }
 
     fun setState(s: JarvisState) = onMain {
         if (state != s) {

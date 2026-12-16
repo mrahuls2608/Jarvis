@@ -114,6 +114,40 @@ class CommandParserTest {
         assertFalse(CommandParser.isQuickCommand("call"))
         assertFalse(CommandParser.isQuickCommand("play"))
     }
+
+    @Test
+    fun simAnswersAnyWay() {
+        assertEquals(1, CommandParser.simAnswer("go with SIM1"))
+        assertEquals(1, CommandParser.simAnswer("Go with sim one."))
+        assertEquals(2, CommandParser.simAnswer("the second one"))
+        assertEquals(2, CommandParser.simAnswer("SIM 2 please"))
+        assertEquals(2, CommandParser.simAnswer("sim to"))
+        assertEquals(1, CommandParser.simAnswer("first"))
+        assertNull(CommandParser.simAnswer("what is the time"))
+        assertEquals(Command.ChooseSim(1), p("go with sim 1"))
+    }
+
+    @Test
+    fun customWakeWord() {
+        try {
+            CommandParser.wakeWord = "Daddy's home"
+            assertEquals(Command.Wake, p("daddy's home"))
+            assertEquals(Command.NextSong, p("Daddy's home, next song"))
+            assertTrue(CommandParser.isAddressed("daddy's home play music"))
+            assertTrue(CommandParser.isAddressed("Jarvis play music"))
+            assertFalse(CommandParser.isAddressed("play music"))
+            assertEquals(Command.Wake, p("jarvis"))
+        } finally {
+            CommandParser.wakeWord = "jarvis"
+        }
+    }
+
+    @Test
+    fun changeWakeWordByVoice() {
+        assertEquals(Command.SetWakeWord("friday"), p("change wake word to Friday"))
+        assertEquals(Command.SetWakeWord("daddy's home"), p("Jarvis, change the wake up call to daddy's home"))
+        assertEquals(Command.SetWakeWord(null), p("change wake word"))
+    }
 }
 
 class AssistantTest {
@@ -169,6 +203,26 @@ class AssistantTest {
         assertEquals("Paused.", say("pause music")!!.speech)
         assertEquals("Volume up.", say("volume up")!!.speech)
         assertEquals(listOf("next", "play", "pause", "up"), media.actions)
+    }
+
+    @Test fun simAnswerAfterAMishearing() {
+        say("call amma")
+        assertNull(jarvis.understand(listOf("go with seem wand")))
+        assertEquals("Sorry, SIM 1 or SIM 2?", jarvis.notUnderstood()!!.speech)
+        clock += 45_000 // still remembered 45 s later
+        val reply = say("Go with SIM1.")!!
+        assertEquals("Calling Amma ❤️ from SIM 1.", reply.speech)
+        reply.afterSpeech!!.invoke()
+        assertEquals(1, phone.calls.single().second)
+    }
+
+    @Test fun wakeWordChangedByVoice() {
+        var saved: String? = null
+        val j = Assistant(phone, media, nav, clockMillis = { clock }, onWakeWordChange = { saved = it })
+        assertEquals("What should my new wake word be?", j.handle(listOf("change wake word"))!!.speech)
+        assertEquals("Done. Say daddy's home to wake me.", j.handle(listOf("Daddy's home"))!!.speech)
+        assertEquals("daddy's home", saved)
+        CommandParser.wakeWord = "jarvis"
     }
 
     @Test fun usesSecondGuessWhenFirstIsGibberish() {
