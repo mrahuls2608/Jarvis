@@ -61,7 +61,12 @@ class CommandParserTest {
     @Test fun control() {
         assertEquals(Command.Cancel, p("cancel"))
         assertEquals(Command.StopDrivingMode, p("stop driving mode"))
-        assertEquals(Command.StopDrivingMode, p("stop listening"))
+        assertEquals(Command.Standby, p("stop listening"))
+        assertEquals(Command.Standby, p("Jarvis stop"))
+        assertEquals(Command.Standby, p("stop"))
+        assertEquals(Command.Resume, p("start"))
+        assertEquals(Command.Resume, p("hey jarvis start"))
+        assertEquals(Command.Pause, p("stop music"))
         assertEquals(Command.Help, p("what can you do"))
     }
 

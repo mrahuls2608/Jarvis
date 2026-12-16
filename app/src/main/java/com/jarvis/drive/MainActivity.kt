@@ -231,6 +231,7 @@ class MainActivity : Activity() {
     private fun renderStatus(state: JarvisState) {
         val (label, color, title) = when (state) {
             JarvisState.OFF -> Triple("Sleeping", 0xFFB9D7F2.toInt(), "Hi, I'm Jarvis")
+            JarvisState.STANDBY -> Triple("Stopped", 0xFFB9D7F2.toInt(), "Say “start” to wake me")
             JarvisState.LISTENING -> Triple("Listening", 0xFF34D399.toInt(), "I'm listening")
             JarvisState.HEARING -> Triple("Hearing you", 0xFF34D399.toInt(), "Go ahead…")
             JarvisState.THINKING -> Triple("Thinking", 0xFFFBBF24.toInt(), "One sec…")
@@ -257,6 +258,7 @@ class MainActivity : Activity() {
             bigButton.outlineAmbientShadowColor = glow
         }
         if (!running && JarvisSession.messages.isEmpty()) lastReply.text = "Tap START, then just talk."
+        if (state == JarvisState.STANDBY) lastReply.text = "I'm not listening to anything else, and the chat is cleared."
     }
 
     private fun renderChat(state: JarvisState) {
@@ -277,7 +279,8 @@ class MainActivity : Activity() {
         if (messages.isEmpty()) {
             chatList.addView(jarvisRow(
                 "Say things like:\n• “next song”, “play music”, “volume up”\n• “call” … then the name, e.g. “Amma”\n" +
-                    "• “what's the time”, “when is the next turn”\n• “Jarvis” … then anything",
+                    "• “what's the time”, “when is the next turn”\n• “Jarvis” … then anything\n" +
+                    "• “stop” to make me go quiet, “start” to wake me",
                 null, animate = false))
         }
         messages.forEachIndexed { i, m ->

@@ -52,6 +52,8 @@ data class Reply(
     val afterSpeech: (() -> Unit)? = null,
     val stopDrivingMode: Boolean = false,
     val listen: Listen = Listen.COMMANDS,
+    /** true = go quiet and forget the chat ("stop"); false = wake up ("start"); null = no change. */
+    val standby: Boolean? = null,
 )
 
 /** Picks the contact someone meant. "Amma" beats "Amma Ji"; two equally good matches => ask. */
@@ -179,9 +181,15 @@ class Assistant(
         }
         Command.Help -> Reply(
             "You can say: next song, play music, pause music, volume up, call, " +
-                "what's the time, or when is the next turn. Or say Jarvis, then anything."
+                "what's the time, or when is the next turn. Or say Jarvis, then anything. " +
+                "Say stop to make me go quiet, and start to wake me up."
         )
         Command.Wake -> Reply("Yes?", listen = Listen.ANYTHING)
+        Command.Standby -> {
+            pending = null; choice = null
+            Reply("Okay, I've stopped. Say start when you need me.", standby = true)
+        }
+        Command.Resume -> Reply("I'm back. Listening.", standby = false)
         Command.AskWhoToCall -> Reply("Who should I call?", listen = Listen.NAME)
     }
 

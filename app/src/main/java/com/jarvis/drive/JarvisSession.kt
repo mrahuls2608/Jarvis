@@ -6,7 +6,7 @@ import android.os.Looper
 
 data class ChatMessage(val fromUser: Boolean, val text: String, val time: Long = System.currentTimeMillis())
 
-enum class JarvisState { OFF, LISTENING, HEARING, THINKING, SPEAKING, IN_CALL }
+enum class JarvisState { OFF, STANDBY, LISTENING, HEARING, THINKING, SPEAKING, IN_CALL }
 
 /**
  * The one conversation shared by the voice service and the chat screen.
@@ -56,7 +56,11 @@ object JarvisSession {
 
     fun level(v: Float) = onMain { onLevel?.invoke(v) }
 
+    /** False after "stop": nothing is added to the chat until "start". */
+    @Volatile var recording = true
+
     fun add(fromUser: Boolean, text: String) = onMain {
+        if (!recording) return@onMain
         messages += ChatMessage(fromUser, text)
         while (messages.size > 60) messages.removeAt(0)
         onChange?.invoke()

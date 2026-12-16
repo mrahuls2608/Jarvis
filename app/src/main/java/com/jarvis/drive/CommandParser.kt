@@ -21,6 +21,10 @@ sealed class Command {
     object Wake : Command()
     /** Just "call": ask who. */
     object AskWhoToCall : Command()
+    /** "Stop": go quiet and forget the chat, but keep listening for "start". */
+    object Standby : Command()
+    /** "Start": wake up again. */
+    object Resume : Command()
 }
 
 object CommandParser {
@@ -73,9 +77,11 @@ object CommandParser {
         if (s.isEmpty()) return null
         if (s in setOf("call", "make a call", "phone call", "call someone", "make a phone call")) return Command.AskWhoToCall
 
-        // Stop the whole assistant (check before "stop music").
-        if (s.matches(Regex("(?:stop|exit|end|close|quit|turn off|switch off|disable) (?:the )?(?:driving mode|drive mode|jarvis|listening|assistant)")) ||
-            s in setOf("goodbye", "bye", "bye bye", "driving mode off", "stop listening")
+        // Stop / start Jarvis itself (check before "stop music").
+        if (s in setOf("stop", "stop listening", "stop jarvis", "be quiet", "go to sleep", "sleep", "quiet")) return Command.Standby
+        if (s in setOf("start", "start listening", "start jarvis", "wake up", "start again", "come back")) return Command.Resume
+        if (s.matches(Regex("(?:stop|exit|end|close|quit|turn off|switch off|disable) (?:the )?(?:driving mode|drive mode|assistant)")) ||
+            s in setOf("goodbye", "bye", "bye bye", "driving mode off")
         ) return Command.StopDrivingMode
 
         if (s in setOf("cancel", "cancel it", "cancel call", "cancel the call", "never mind", "nevermind",
@@ -107,7 +113,7 @@ object CommandParser {
         if (s.matches(Regex("(?:play )?(?:the )?(?:previous|last|prior)(?: song| track| one)?|go back(?: a song)?|back|go to (?:the )?previous (?:song|track)?|replay(?: song)?"))
         ) return Command.PreviousSong
 
-        if (s.matches(Regex("pause(?: the)?(?: music| song| it| track)?|stop(?: the)?(?: music| song| playing| it)?|mute(?: music)?"))
+        if (s.matches(Regex("pause(?: the)?(?: music| song| it| track)?|stop(?: the)?(?: music| song| playing| it)|mute(?: music)?"))
         ) return Command.Pause
 
         if (s.matches(Regex("play|resume|continue|unpause|play (?:the )?(?:music|song|it)|resume (?:the )?(?:music|song|it)|start (?:the )?(?:music|song)|continue (?:the )?(?:music|song)"))

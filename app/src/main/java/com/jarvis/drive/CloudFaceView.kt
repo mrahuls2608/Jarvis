@@ -69,6 +69,8 @@ class CloudFaceView @JvmOverloads constructor(
 
     fun setLevel(v: Float) { targetLevel = v.coerceIn(0f, 1f) }
 
+    private val sleeping get() = state == JarvisState.OFF || state == JarvisState.STANDBY
+
     override fun onAttachedToWindow() { super.onAttachedToWindow(); animator.start() }
     override fun onDetachedFromWindow() { animator.cancel(); super.onDetachedFromWindow() }
 
@@ -90,7 +92,7 @@ class CloudFaceView @JvmOverloads constructor(
 
         // Halo behind the cloud (stronger while listening/speaking).
         val halo = when (state) {
-            JarvisState.OFF -> 0.35f
+            JarvisState.OFF, JarvisState.STANDBY -> 0.35f
             JarvisState.SPEAKING -> 0.75f + 0.2f * sin(t * 6f)
             else -> 0.6f + level * 0.3f
         }
@@ -123,7 +125,7 @@ class CloudFaceView @JvmOverloads constructor(
         drawFace(canvas, cx, cy, r)
         canvas.restore()
 
-        if (state == JarvisState.OFF) {
+        if (sleeping) {
             zz.textSize = r * 0.32f
             val p = (t * 0.5f) % 1f
             zz.alpha = ((1f - p) * 220).toInt()
@@ -150,7 +152,7 @@ class CloudFaceView @JvmOverloads constructor(
         val bp = ((t - blinkStart) / 0.16f).coerceIn(0f, 1f)
         val blink = if (bp < 1f) 1f - sin(bp * Math.PI.toFloat()) * 0.9f else 1f
 
-        if (state == JarvisState.OFF) {
+        if (sleeping) {
             // Sleeping: closed, curved eyes.
             line.strokeWidth = r * 0.06f
             for (s in listOf(-1, 1)) {
@@ -191,7 +193,7 @@ class CloudFaceView @JvmOverloads constructor(
             }
             else -> {
                 // Smile (a bit wider while listening).
-                val sw = if (state == JarvisState.OFF) r * 0.14f else r * 0.2f
+                val sw = if (sleeping) r * 0.14f else r * 0.2f
                 line.strokeWidth = r * 0.06f
                 oval.set(cx - sw, my - r * 0.14f, cx + sw, my + r * 0.08f)
                 canvas.drawArc(oval, 20f, 140f, false, line)

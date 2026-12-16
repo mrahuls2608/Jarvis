@@ -13,5 +13,6 @@
  "sim one", "sim two", "sim card one", "sim card two", "first sim", "second sim", "use sim one", "use sim two",
  "cancel", "cancel the call", "never mind",
  "stop driving mode", "exit driving mode", "stop listening",
+ "stop", "jarvis stop", "hey jarvis stop", "start", "jarvis start", "hey jarvis start", "start listening", "wake up",
  "help", "what can you do",
  "[unk]"]

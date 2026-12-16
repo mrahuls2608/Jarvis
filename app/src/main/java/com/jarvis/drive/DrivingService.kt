@@ -50,6 +50,8 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     private var wasInCall = false
     private var modelReady = false
     private var modelFailed = false
+    /** After "stop": ignore everything except "start", and keep no chat. */
+    private var standby = false
 
     private enum class Mode { STARTING, COMMANDS, SPEAKING, ONE_SHOT, IN_CALL }
 
@@ -99,6 +101,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         releaseFocus()
         afterSpeech.clear()
         JarvisSession.level(0f)
+        JarvisSession.recording = true
         JarvisSession.setState(JarvisState.OFF)
         super.onDestroy()
     }
@@ -191,6 +194,18 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
 
     private fun afterReply(reply: Reply) {
         if (stopping) return
+        when (reply.standby) {
+            true -> {
+                standby = true
+                JarvisSession.clear()          // forget the conversation
+                JarvisSession.recording = false
+            }
+            false -> {
+                standby = false
+                JarvisSession.recording = true
+            }
+            null -> {}
+        }
         reply.afterSpeech?.invoke()
         if (reply.stopDrivingMode) {
             stopSelf()
@@ -230,16 +245,23 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         }
         if (!modelReady) return
         mode = Mode.COMMANDS
-        JarvisSession.setState(
-            if (assistant.isWaitingForSim) JarvisState.LISTENING else JarvisState.LISTENING
-        )
-        updateNotification(if (assistant.isWaitingForSim) "Waiting for SIM 1 or SIM 2" else "Listening")
+        JarvisSession.setState(if (standby) JarvisState.STANDBY else JarvisState.LISTENING)
+        updateNotification(when {
+            standby -> "Stopped. Say “start” to wake Jarvis"
+            assistant.isWaitingForSim -> "Waiting for SIM 1 or SIM 2"
+            else -> "Listening"
+        })
         commands.start()
     }
 
     /** Heard by the offline listener. */
     private fun onCommandHeard(text: String) {
         if (mode != Mode.COMMANDS && mode != Mode.IN_CALL) return
+        if (standby) {
+            // Only "start" counts; everything else is dropped on the spot.
+            if (CommandParser.parse(text) == Command.Resume) run(Command.Resume)
+            return
+        }
         // "Only when I say Jarvis": ignore anything not addressed to Jarvis, except the answer
         // to a question Jarvis just asked (SIM 1 / SIM 2 / cancel).
         val addressed = text.startsWith("jarvis") || text.startsWith("hey jarvis") || text.startsWith("ok jarvis")
@@ -308,6 +330,10 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
 
     private fun onOneShotResult(kind: Listen, heard: List<String>) {
         if (stopping) return
+        if (standby) {
+            if (heard.any { CommandParser.parse(it) == Command.Resume }) run(Command.Resume) else listenForCommands()
+            return
+        }
         if (heard.isEmpty()) {
             if (kind == Listen.COMMANDS) listenForCommands() else say(Reply("Sorry, I didn't catch that."))
             return
@@ -338,6 +364,10 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
 
     /** Typed in the chat while driving mode is on: same as saying it. */
     private fun onTyped(text: String) {
+        if (standby && CommandParser.parse(text) != Command.Resume) {
+            run(Command.Resume)
+            return
+        }
         JarvisSession.add(true, text)
         val understood = assistant.understand(listOf(text))
         if (understood == null) {
