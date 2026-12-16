@@ -68,10 +68,12 @@ jobs:
           # Re-sign with ALL signature formats. Gradle drops the old v1 format for
           # Android 7+ apps, but vivo (and some other) phones refuse APKs without it.
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          # Line every file up on the boundaries Android expects, then sign.
+          $BT/zipalign -f -P 16 4 app/build/outputs/apk/release/app-release.apk aligned.apk
           $BT/apksigner sign --ks "$JARVIS_KEYSTORE" --ks-pass env:JARVIS_KEYSTORE_PASSWORD \
             --ks-key-alias jarvis --key-pass env:JARVIS_KEYSTORE_PASSWORD \
             --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
-            --out Jarvis.apk app/build/outputs/apk/release/app-release.apk
+            --out Jarvis.apk aligned.apk
 
       - name: Check APK
         run: |
@@ -79,6 +81,8 @@ jobs:
           $BT/aapt2 dump badging Jarvis.apk | grep -E "package:|SdkVersion|debuggable|testOnly" || true
           $BT/apksigner verify --verbose --min-sdk-version 21 Jarvis.apk | head -5
           unzip -l Jarvis.apk | grep META-INF
+          $BT/zipalign -c -P 16 4 Jarvis.apk && echo "Alignment OK"
+          unzip -v Jarvis.apk | grep -E "\.so$" | awk '{print $2, $8}' 
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -86,3 +90,28 @@ jobs:
           name: Jarvis-apk
           path: Jarvis.apk
           retention-days: 30
+
+  # Installs the exact Jarvis.apk on a fresh Android 13 emulator, the way a phone would.
+  install-test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Jarvis-apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          script: |
+            adb push Jarvis.apk /data/local/tmp/Jarvis.apk
+            adb shell pm install /data/local/tmp/Jarvis.apk | tee result.txt
+            grep -q Success result.txt
+            adb shell dumpsys package com.jarvis.drive | grep -E "versionName|primaryCpuAbi"

@@ -13,8 +13,8 @@ android {
         applicationId = "com.jarvis.drive"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "3.1"
+        versionCode = 6
+        versionName = "3.2"
     }
 
     // A permanent key (stored as a GitHub secret) lets new versions install over old ones.
@@ -43,6 +43,15 @@ android {
             isMinifyEnabled = false
             isDebuggable = false
             signingConfigs.findByName("jarvis")?.let { signingConfig = it }
+        }
+    }
+
+    // Store the voice engine's native libraries compressed, the classic way. Phones then
+    // unpack them at install time instead of loading them straight from the APK, which
+    // some phones (vivo included) refuse with "App not installed".
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 
