@@ -17,37 +17,51 @@ class BluetoothMic(private val audio: AudioManager) {
     var active = false
         private set
 
+    /** The Bluetooth device we already asked for, so we ask only once. */
+    private var requestedId: Int? = null
+
     /** Bluetooth mic connected right now? */
-    fun available(): Boolean = if (Build.VERSION.SDK_INT >= 31) {
-        audio.availableCommunicationDevices.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+    fun available(): Boolean = scoDevice() != null
+
+    private fun scoDevice(): AudioDeviceInfo? = if (Build.VERSION.SDK_INT >= 31) {
+        audio.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
     } else {
-        audio.getDevices(AudioManager.GET_DEVICES_INPUTS).any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+        audio.getDevices(AudioManager.GET_DEVICES_INPUTS).firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
     }
 
-    /** Switches listening to the Bluetooth mic. Returns true if it changed something. */
+    /**
+     * Switches listening to the Bluetooth mic if one is connected, or back to the phone mic
+     * if it went away. Returns true only when the mic actually changed (so listening restarts once).
+     */
     fun connect(): Boolean {
-        if (Build.VERSION.SDK_INT >= 31) {
-            val bt = audio.availableCommunicationDevices
-                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO } ?: return false.also { active = false }
-            if (audio.communicationDevice?.id == bt.id) { active = true; return false }
-            active = try { audio.setCommunicationDevice(bt) } catch (e: Exception) { false }
-            return active
+        val bt = scoDevice()
+        if (bt == null) {
+            val was = active
+            disconnect()
+            return was
         }
-        if (!available()) { active = false; return false }
-        if (active && audio.isBluetoothScoOn) return false
-        @Suppress("DEPRECATION")
-        try {
-            audio.startBluetoothSco()
-            audio.isBluetoothScoOn = true
-            active = true
+        if (requestedId == bt.id) return false
+        requestedId = bt.id
+        active = try {
+            // Hands-free mode: many phones only open the Bluetooth mic in this mode.
+            audio.mode = AudioManager.MODE_IN_COMMUNICATION
+            if (Build.VERSION.SDK_INT >= 31) {
+                audio.setCommunicationDevice(bt)
+            } else {
+                @Suppress("DEPRECATION") audio.startBluetoothSco()
+                @Suppress("DEPRECATION") audio.isBluetoothScoOn = true
+                true
+            }
         } catch (e: Exception) {
-            active = false
+            false
         }
+        if (!active) audio.mode = AudioManager.MODE_NORMAL
         return active
     }
 
     /** Back to normal (phone mic, music in full quality). */
     fun disconnect() {
+        requestedId = null
         if (!active) return
         active = false
         try {
@@ -59,6 +73,7 @@ class BluetoothMic(private val audio: AudioManager) {
                 @Suppress("DEPRECATION")
                 audio.stopBluetoothSco()
             }
+            audio.mode = AudioManager.MODE_NORMAL
         } catch (e: Exception) {
         }
     }

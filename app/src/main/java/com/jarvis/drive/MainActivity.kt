@@ -229,6 +229,8 @@ class MainActivity : Activity() {
 
     // ---------- Rendering ----------
 
+    private val clearHint = Runnable { render() }
+
     private fun render() {
         val state = JarvisSession.state
         if (state != renderedState) {
@@ -237,6 +239,11 @@ class MainActivity : Activity() {
             renderStatus(state)
         }
         JarvisSession.messages.lastOrNull { !it.fromUser }?.let { lastReply.text = it.text }
+        JarvisSession.currentHint()?.let {
+            lastReply.text = it
+            lastReply.removeCallbacks(clearHint)
+            lastReply.postDelayed(clearHint, 5100)
+        }
         renderChat(state)
     }
 

@@ -61,21 +61,23 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     override fun onCreate() {
         super.onCreate()
         audio = getSystemService(AudioManager::class.java)
+        bluetooth = BluetoothMic(audio)
         startInForeground()
         isRunning = true
         JarvisSession.setState(JarvisState.THINKING)
         commands = CommandListener(this,
             onCommand = { text -> handler.post { onCommandHeard(text) } },
-            onLevel = { speaking -> JarvisSession.level(if (speaking) 0.7f else 0f) })
+            onLevel = { speaking -> JarvisSession.level(if (speaking) 0.7f else 0f) },
+            onProblem = { msg -> handler.post { reportProblem(msg) } },
+            onNotACommand = { handler.post { if (!standby && mode == Mode.COMMANDS) JarvisSession.hint("I heard you, but that's not a command I know. Say \"help\".") } })
         commands.prepare(
             onReady = { modelReady = true; maybeGreet() },
             onFailed = {
                 modelFailed = true
-                JarvisSession.add(false, "Offline listening isn't available, so I'll use the phone's recogniser.")
+                reportProblem("Offline listening isn't working on this phone ($it), so I'll use the phone's recogniser.")
                 maybeGreet()
             })
         tts = TextToSpeech(this, this)
-        bluetooth = BluetoothMic(audio)
         if (JarvisSession.useBluetoothMic(this)) bluetooth.connect()
         handler.postDelayed(watchdog, 2000)
     }
@@ -160,6 +162,13 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         maybeGreet()
     }
 
+    private val handsFreeAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    private fun currentSpeechAttributes() = if (bluetooth.active) handsFreeAttributes else speechAttributes
+
     private val speechAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
@@ -184,6 +193,8 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         commands.pause()
         cancelOneShot()
         JarvisSession.setState(JarvisState.SPEAKING)
+        // With the Bluetooth mic on, the car is in hands-free mode: speak on that channel.
+        engine.setAudioAttributes(currentSpeechAttributes())
         requestFocus()
         val id = "u${utteranceCounter++}"
         afterSpeech[id] = reply
@@ -223,7 +234,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
 
     private fun requestFocus() {
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(speechAttributes)
+            .setAudioAttributes(currentSpeechAttributes())
             .build()
         focusRequest = req
         audio.requestAudioFocus(req)
@@ -276,6 +287,26 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         run(understood.second)
     }
 
+    private var preferOffline = true
+    private val problemsShown = mutableSetOf<String>()
+
+    /** Shows a problem once in the chat (not spoken), so it's visible why Jarvis can't hear. */
+    private fun reportProblem(msg: String) {
+        if (problemsShown.add(msg)) JarvisSession.add(false, "⚠️ $msg")
+        JarvisSession.hint("⚠️ $msg")
+    }
+
+    private fun recognizerError(code: Int) = when (code) {
+        SpeechRecognizer.ERROR_AUDIO -> "microphone error"
+        SpeechRecognizer.ERROR_CLIENT -> "client error"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "no microphone permission"
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "needs internet"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "busy, another app is using it"
+        SpeechRecognizer.ERROR_SERVER -> "server error"
+        12, 13 -> "English offline speech not downloaded"
+        else -> "error $code"
+    }
+
     /** One accurate listen with the phone's recogniser: a name, a choice, or anything after "Jarvis". */
     private fun listenOnce(kind: Listen) {
         if (stopping) return
@@ -299,6 +330,10 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             override fun onError(error: Int) {
                 cancelOneShot()
                 handler.post {
+                    if (error == 12 || error == 13) preferOffline = false // offline language not downloaded
+                    if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                        reportProblem("The phone's speech recogniser failed (${recognizerError(error)}).")
+                    }
                     if (kind == Listen.COMMANDS) {
                         handler.postDelayed({ listenForCommands() }, 300)
                     } else {
@@ -321,7 +356,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
         try {
@@ -393,8 +428,9 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
 
     // ---------- Phone calls ----------
 
-    private fun inCall() = audio.mode == AudioManager.MODE_IN_CALL ||
-        audio.mode == AudioManager.MODE_IN_COMMUNICATION || audio.mode == AudioManager.MODE_RINGTONE
+    /** A real phone call (not Jarvis's own hands-free mode for the Bluetooth mic). */
+    private fun inCall() = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_RINGTONE ||
+        (audio.mode == AudioManager.MODE_IN_COMMUNICATION && !bluetooth.active)
 
     private fun enterCall() {
         if (mode != Mode.IN_CALL) {
@@ -410,7 +446,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     private val watchdog: Runnable = object : Runnable {
         override fun run() {
             if (stopping) return
-            val call = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION
+            val call = inCall()
             if (call && !wasInCall) {
                 // Loud and clear in the car: start every call at full call volume.
                 audio.setStreamVolume(

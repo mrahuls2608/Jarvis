@@ -21,6 +21,10 @@ class CommandListener(
     private val context: Context,
     private val onCommand: (String) -> Unit,
     private val onLevel: (Boolean) -> Unit,
+    /** Something went wrong with the mic or voice engine (shown on screen). */
+    private val onProblem: (String) -> Unit = {},
+    /** Speech was heard but it wasn't a command (shown briefly on screen). */
+    private val onNotACommand: () -> Unit = {},
 ) {
     private var service: SpeechService? = null
     private var recognizer: Recognizer? = null
@@ -42,9 +46,9 @@ class CommandListener(
                     build(m)
                     onReady()
                 },
-                { e -> onFailed(e.message ?: "model error") })
+                { e -> onFailed(e.message ?: e.javaClass.simpleName) })
         } catch (e: Throwable) {
-            onFailed(e.message ?: "model error")
+            onFailed(e.message ?: e.javaClass.simpleName)
         }
     }
 
@@ -65,6 +69,7 @@ class CommandListener(
             service = SpeechService(rec, SAMPLE_RATE).also { it.startListening(listener) }
         } catch (e: Exception) {
             service = null
+            onProblem("I can't open the microphone (${e.message ?: e.javaClass.simpleName}).")
         }
     }
 
@@ -96,13 +101,19 @@ class CommandListener(
         override fun onResult(hypothesis: String?) {
             if (paused) return
             onLevel(false)
-            val text = hypothesis?.let { clean(it) } ?: return
+            val text = hypothesis?.let { clean(it) }
+            if (text == null) {
+                val raw = hypothesis?.let { runCatching { JSONObject(it).optString("text") }.getOrNull() }.orEmpty()
+                if (raw.isNotBlank()) onNotACommand()
+                return
+            }
             onCommand(text)
         }
 
         override fun onFinalResult(hypothesis: String?) {}
         override fun onError(exception: Exception?) {
             release()
+            onProblem("The microphone stopped (${exception?.message ?: "unknown error"}).")
         }
         override fun onTimeout() {}
     }
@@ -140,6 +151,6 @@ class CommandListener(
             return known.joinToString(" ")
         }
 
-        private const val MIN_CONFIDENCE = 0.6
+        private const val MIN_CONFIDENCE = 0.4
     }
 }

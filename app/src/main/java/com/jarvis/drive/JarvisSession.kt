@@ -31,9 +31,9 @@ object JarvisSession {
     fun wakeWordOnly(context: Context): Boolean =
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("wake_word_only", false)
 
-    /** Listen through a Bluetooth mic when one is connected (setting; on by default). */
+    /** Listen through a Bluetooth mic when one is connected (setting; off by default). */
     fun useBluetoothMic(context: Context): Boolean =
-        context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("bluetooth_mic", true)
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("bluetooth_mic", false)
 
     fun setUseBluetoothMic(context: Context, on: Boolean) {
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("bluetooth_mic", on).apply()
@@ -64,6 +64,19 @@ object JarvisSession {
     }
 
     fun level(v: Float) = onMain { onLevel?.invoke(v) }
+
+    /** A short note shown under the face for a few seconds (not saved, not in the chat). */
+    @Volatile var hintText: String? = null
+        private set
+    @Volatile private var hintUntil = 0L
+
+    fun hint(text: String) {
+        hintText = text
+        hintUntil = android.os.SystemClock.uptimeMillis() + 5000
+        onMain { onChange?.invoke() }
+    }
+
+    fun currentHint(): String? = if (android.os.SystemClock.uptimeMillis() < hintUntil) hintText else null
 
     /** False after "stop": nothing is added to the chat until "start". */
     @Volatile var recording = true

@@ -208,7 +208,7 @@
                         android:id="@+id/btHint"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Car or earphones mic. Music may sound like a call while on."
+                        android:text="Off: the phone&apos;s own mic. On: car or earphones mic (music may sound like a call)."
                         android:textColor="@color/muted"
                         android:textSize="13sp" />
                 </LinearLayout>
