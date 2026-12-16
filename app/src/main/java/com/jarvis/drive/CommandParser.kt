@@ -70,7 +70,45 @@ object CommandParser {
         return s
     }
 
-    fun parse(raw: String): Command? {
+    fun parse(raw: String): Command? = parseExact(raw) ?: findInside(raw)
+
+    /**
+     * Finds a command inside a longer sentence, e.g. "can you play music now" or
+     * "Jarvis call Amma right now". Only safe commands: a stray "stop" or "no" inside
+     * other talk must not stop Jarvis or cancel a call.
+     */
+    private fun findInside(raw: String): Command? {
+        val words = normalize(raw).split(" ").filter { it.isNotBlank() }
+        if (words.size < 2 || words.size > 12) return null
+        // "... call <name>": the call word must come early, and not "call you/me back".
+        val callAt = words.indexOfFirst { it in setOf("call", "dial", "phone", "ring") }
+        if (callAt in 1..3 && callAt < words.size - 1 && words[callAt + 1] !in setOf("you", "me", "back", "it", "later")) {
+            (parseExact(words.drop(callAt).joinToString(" ")) as? Command.Call)?.let { return it }
+        }
+        for (len in words.size - 1 downTo 1) {
+            for (start in 0..words.size - len) {
+                val cmd = parseExact(words.subList(start, start + len).joinToString(" ")) ?: continue
+                if (cmd is Command.Call || cmd in unsafeInside || cmd is Command.ChooseSim) continue
+                if (len == 1 && cmd !in setOf(Command.Pause, Command.Play, Command.Time, Command.Date)) continue
+                return cmd
+            }
+        }
+        return null
+    }
+
+    private val unsafeInside = setOf(
+        Command.Standby, Command.Resume, Command.Cancel, Command.StopDrivingMode,
+        Command.Wake, Command.AskWhoToCall, Command.Help,
+    )
+
+    /** Simple commands Jarvis may act on before you've finished (no names, nothing that stops it). */
+    fun isQuickCommand(raw: String): Boolean = when (parseExact(raw)) {
+        Command.NextSong, Command.PreviousSong, Command.VolumeUp, Command.VolumeDown,
+        Command.Time, Command.Date, Command.NowPlaying, Command.NextTurn -> true
+        else -> false
+    }
+
+    private fun parseExact(raw: String): Command? {
         val plain = raw.lowercase().replace(Regex("[^a-z0-9' ]"), " ").replace(Regex("\\s+"), " ").trim()
         if (plain.matches(Regex("(?:(?:hey|ok|okay|hi|hello) )?jarvis"))) return Command.Wake
         val s = normalize(raw)
@@ -99,7 +137,8 @@ object CommandParser {
                 target = target.substring(0, simMatch.range.first).trim()
             }
             target = target.removePrefix("to ").removePrefix("my ").removePrefix("contact ").trim()
-                .removeSuffix(" now").removeSuffix(" for me").trim()
+                .removeSuffix(" please").removeSuffix(" right now").removeSuffix(" now").removeSuffix(" immediately")
+                .removeSuffix(" for me").trim()
             if (target.isNotEmpty() && target !in setOf("it", "him", "her", "them")) {
                 return Command.Call(target, sim)
             }

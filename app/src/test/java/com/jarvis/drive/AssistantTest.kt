@@ -1,6 +1,7 @@
 package com.jarvis.drive
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -75,6 +76,43 @@ class CommandParserTest {
         assertNull(p("the weather is nice"))
         assertEquals(Command.Wake, p("jarvis"))
         assertNull(p(""))
+    }
+
+    @Test
+    fun recogniserStyleText() {
+        assertEquals(Command.Play, p("Play music."))
+        assertEquals(Command.Play, p("Play Music"))
+        assertEquals(Command.Pause, p("Stop music."))
+        assertEquals(Command.Call("amma"), p("Call Amma."))
+        assertEquals(Command.Call("amma"), p("Call Amma right now"))
+        assertEquals(Command.Time, p("What's the time?"))
+    }
+
+    @Test
+    fun commandsInsideSentences() {
+        assertEquals(Command.Play, p("can you play music now"))
+        assertEquals(Command.Pause, p("jarvis just stop the music"))
+        assertEquals(Command.NextSong, p("okay go to the next song quickly"))
+        assertEquals(Command.Call("amma"), p("jarvis please call amma"))
+        assertEquals(Command.Call("ravi"), p("can you call ravi"))
+        assertEquals(Command.VolumeUp, p("turn the volume up a little"))
+    }
+
+    @Test
+    fun chatterInsideSentencesIsSafe() {
+        assertNull(p("I will call you back later"))
+        assertNull(p("we should stop at the petrol pump"))
+        assertNull(p("no I don't think so"))
+        assertNull(p("let's start the car"))
+    }
+
+    @Test
+    fun quickCommands() {
+        assertTrue(CommandParser.isQuickCommand("next song"))
+        assertTrue(CommandParser.isQuickCommand("what's the time"))
+        assertFalse(CommandParser.isQuickCommand("stop"))
+        assertFalse(CommandParser.isQuickCommand("call"))
+        assertFalse(CommandParser.isQuickCommand("play"))
     }
 }
 

@@ -151,13 +151,22 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             maybeGreet()
             return
         }
-        val preferred = listOf(Locale("en", "IN"), Locale.getDefault(), Locale.US, Locale.ENGLISH)
+        val preferred = listOf(Locale("en", "IN"), Locale.US, Locale.UK, Locale.ENGLISH)
         val locale = preferred.firstOrNull { engine.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE }
         if (locale == null) {
             JarvisSession.voiceMissing = true
             JarvisSession.add(false, "The voice engine has no English voice. Tap \"Install voice\" in Finish setup.")
         } else {
             engine.language = locale
+            // Use a voice that is already on the phone: network voices can take a minute to start.
+            try {
+                engine.voices?.filter {
+                    it.locale.language == "en" && !it.isNetworkConnectionRequired &&
+                        !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
+                }?.sortedWith(compareBy({ it.locale.country != locale.country }, { it.quality < 300 }))
+                    ?.firstOrNull()?.let { engine.voice = it }
+            } catch (e: Exception) {
+            }
             JarvisSession.voiceMissing = false
         }
         engine.setSpeechRate(1.05f)
@@ -216,7 +225,13 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         requestFocus()
         val id = "u${utteranceCounter++}"
         afterSpeech[id] = reply
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id)
+        val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, Bundle(), id)
+        if (result != TextToSpeech.SUCCESS) {
+            finishedSpeaking(id)
+            return
+        }
+        // Safety net: if the voice engine never says it finished, carry on anyway.
+        handler.postDelayed({ finishedSpeaking(id) }, 2500L + text.length * 90L)
     }
 
     private fun finishedSpeaking(id: String) {
@@ -372,13 +387,29 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onPartialResults(partialResults: Bundle?) {
+                // Act straight away on a clear, simple command instead of waiting for silence.
+                if (kind != Listen.COMMANDS || standby) return
+                val heard = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                val first = heard.firstOrNull()?.takeIf { it.isNotBlank() } ?: return
+                if (CommandParser.isQuickCommand(first)) {
+                    cancelOneShot()
+                    handler.post { onOneShotResult(kind, listOf(first)) }
+                }
+            }
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
+            // Always English, whatever the phone's language is (otherwise words come back in another script).
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN")
+            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, true)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 500L)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
         try {
@@ -409,8 +440,14 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         }
         if (understood == null) {
             if (kind == Listen.COMMANDS) {
-                JarvisSession.hint("I heard \"${heard.first()}\", but that's not a command. Say \"help\".")
-                listenForCommands()
+                val said = heard.first()
+                if (said.trim().split(Regex("\\s+")).size <= 6 && !JarvisSession.wakeWordOnly(this)) {
+                    JarvisSession.add(true, said)
+                    say(Reply("Sorry, I heard $said. That's not a command I know."))
+                } else {
+                    JarvisSession.hint("I heard \"$said\", but that's not a command.")
+                    listenForCommands()
+                }
             } else say(Reply("Sorry, I didn't catch that. Say help to hear what I can do."))
             return
         }
