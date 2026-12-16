@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var input: EditText
     private lateinit var headline: TextView
     private lateinit var lastReply: TextView
+    private lateinit var wave: WaveView
     private lateinit var bigButton: View
     private lateinit var bigText: TextView
     private lateinit var bigIcon: ImageView
@@ -78,6 +79,7 @@ class MainActivity : Activity() {
         input = findViewById(R.id.input)
         headline = findViewById(R.id.headline)
         lastReply = findViewById(R.id.lastReply)
+        wave = findViewById(R.id.wave)
         bigButton = findViewById(R.id.bigButton)
         bigText = findViewById(R.id.bigText)
         bigIcon = findViewById(R.id.bigIcon)
@@ -152,7 +154,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         JarvisSession.onChange = { render(); refreshSetup() }
-        JarvisSession.onLevel = { face.setLevel(it) }
+        JarvisSession.onLevel = { face.setLevel(it); wave.setLevel(it) }
         renderedCount = -1
         renderedState = null
         render()
@@ -246,6 +248,7 @@ class MainActivity : Activity() {
         if (state != renderedState) {
             renderedState = state
             face.state = state
+            wave.state = state
             renderStatus(state)
         }
         JarvisSession.messages.lastOrNull { !it.fromUser }?.let { lastReply.text = it.text }

@@ -73,6 +73,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         if (!JarvisSession.useOfflineListener(this)) {
             // Default: the phone's own speech recogniser (works on every phone).
             modelFailed = true
+            handler.post { maybeGreet() }
         } else commands.prepare(
             onReady = { modelReady = true; maybeGreet() },
             onFailed = {
@@ -120,11 +121,25 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     private var greeted = false
     private var ttsInitDone = false
 
-    /** Greets once both the voice and the listener are ready. */
+    /**
+     * Starts listening the moment the listener is ready: a short beep instead of a spoken
+     * greeting, so there's no wait for the voice engine.
+     */
     private fun maybeGreet() {
-        if (greeted || stopping || !ttsInitDone || !(modelReady || modelFailed)) return
+        if (greeted || stopping || !(modelReady || modelFailed)) return
         greeted = true
-        say(Reply("Driving mode on. I'm listening."))
+        JarvisSession.add(false, "Driving mode on. I'm listening.")
+        beep()
+        listenForCommands()
+    }
+
+    private fun beep() {
+        try {
+            val tone = android.media.ToneGenerator(AudioManager.STREAM_MUSIC, 70)
+            tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 150)
+            handler.postDelayed({ tone.release() }, 400)
+        } catch (e: Exception) {
+        }
     }
 
     override fun onInit(status: Int) {

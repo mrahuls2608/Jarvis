@@ -73,6 +73,12 @@
                 android:layout_width="match_parent"
                 android:layout_height="250dp" />
 
+            <com.jarvis.drive.WaveView
+                android:id="@+id/wave"
+                android:layout_width="220dp"
+                android:layout_height="44dp"
+                android:layout_gravity="center_horizontal" />
+
             <TextView
                 android:id="@+id/headline"
                 android:layout_width="match_parent"
