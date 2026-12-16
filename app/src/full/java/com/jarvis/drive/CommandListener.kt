@@ -1,12 +1,18 @@
 package com.jarvis.drive
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import org.json.JSONObject
+import kotlin.math.sqrt
 import org.vosk.LibVosk
 import org.vosk.LogLevel
 import org.vosk.Model
 import org.vosk.Recognizer
-import org.vosk.android.SpeechService
 import org.vosk.android.StorageService
 import org.vosk.android.RecognitionListener as VoskListener
 
@@ -20,7 +26,8 @@ import org.vosk.android.RecognitionListener as VoskListener
 class CommandListener(
     private val context: Context,
     private val onCommand: (String) -> Unit,
-    private val onLevel: (Boolean) -> Unit,
+    /** Your voice level, 0..1 (drives the sound wave). */
+    private val onLevel: (Float) -> Unit,
     /** Something went wrong with the mic or voice engine (shown on screen). */
     private val onProblem: (String) -> Unit = {},
     /** Speech was heard but it wasn't a command (shown briefly on screen). */
@@ -28,7 +35,7 @@ class CommandListener(
     /** Words heard so far (shown live on screen). */
     private val onPartial: (String) -> Unit = {},
 ) {
-    private var service: SpeechService? = null
+    private var service: MicLoop? = null
     private var recognizer: Recognizer? = null
     private var paused = false
 
@@ -67,11 +74,11 @@ class CommandListener(
         val rec = recognizer ?: return
         paused = false
         if (service != null) {
-            service?.setPause(false)
+            service?.paused = false
             return
         }
         try {
-            service = SpeechService(rec, SAMPLE_RATE).also { it.startListening(listener) }
+            service = MicLoop(rec).also { it.start() }
         } catch (e: Exception) {
             service = null
             onProblem("I can't open the microphone (${e.message ?: e.javaClass.simpleName}).")
@@ -81,13 +88,12 @@ class CommandListener(
     /** Ignore the microphone for a moment (while Jarvis talks). */
     fun pause() {
         paused = true
-        service?.setPause(true)
+        service?.paused = true
     }
 
     /** Releases the microphone completely (so another recogniser can use it). */
     fun release() {
-        service?.stop()
-        service?.shutdown()
+        service?.finish()
         service = null
     }
 
@@ -97,16 +103,79 @@ class CommandListener(
         recognizer = null
     }
 
+    /**
+     * Reads the microphone itself (instead of Vosk's built-in reader) so it can switch on the
+     * phone's noise suppression and automatic volume levelling — much better in a noisy car —
+     * and report your real voice level for the sound wave.
+     */
+    private inner class MicLoop(private val rec: Recognizer) : Thread("jarvis-mic") {
+        @Volatile var paused = false
+        @Volatile private var running = true
+        private var record: AudioRecord? = null
+        private var ns: NoiseSuppressor? = null
+        private var agc: AutomaticGainControl? = null
+
+        @SuppressLint("MissingPermission")
+        override fun start() {
+            val min = AudioRecord.getMinBufferSize(SAMPLE_RATE.toInt(), AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val r = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE.toInt(),
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 8192) * 2)
+            if (r.state != AudioRecord.STATE_INITIALIZED) {
+                r.release()
+                throw IllegalStateException("microphone busy")
+            }
+            if (NoiseSuppressor.isAvailable()) ns = runCatching { NoiseSuppressor.create(r.audioSessionId)?.apply { enabled = true } }.getOrNull()
+            if (AutomaticGainControl.isAvailable()) agc = runCatching { AutomaticGainControl.create(r.audioSessionId)?.apply { enabled = true } }.getOrNull()
+            r.startRecording()
+            record = r
+            super.start()
+        }
+
+        override fun run() {
+            val buf = ShortArray(1600) // 0.1 s
+            var wasPaused = false
+            while (running) {
+                val r = record ?: break
+                val n = r.read(buf, 0, buf.size)
+                if (n < 0) {
+                    running = false
+                    onProblem("The microphone stopped (error $n).")
+                    break
+                }
+                if (paused) {
+                    wasPaused = true
+                    continue
+                }
+                if (wasPaused) { rec.reset(); wasPaused = false } // forget audio from while Jarvis spoke
+                var sum = 0.0
+                for (i in 0 until n) sum += buf[i] * buf[i].toDouble()
+                val rms = if (n > 0) sqrt(sum / n) else 0.0
+                onLevel(((rms - 300) / 3000).toFloat().coerceIn(0f, 1f))
+                try {
+                    if (rec.acceptWaveForm(buf, n)) listener.onResult(rec.result) else listener.onPartialResult(rec.partialResult)
+                } catch (e: Exception) {
+                }
+            }
+            onLevel(0f)
+        }
+
+        fun finish() {
+            running = false
+            runCatching { join(500) }
+            runCatching { record?.stop() }
+            record?.release(); record = null
+            ns?.release(); agc?.release()
+        }
+    }
+
     private val listener = object : VoskListener {
         override fun onPartialResult(hypothesis: String?) {
             val partial = hypothesis?.let { runCatching { JSONObject(it).optString("partial") }.getOrNull() }.orEmpty()
-            onLevel(partial.replace("[unk]", "").isNotBlank())
             partial.replace("[unk]", "").trim().takeIf { it.isNotEmpty() && !paused }?.let(onPartial)
         }
 
         override fun onResult(hypothesis: String?) {
             if (paused) return
-            onLevel(false)
             val text = hypothesis?.let { clean(it) }
             if (text == null) {
                 val raw = hypothesis?.let { runCatching { JSONObject(it).optString("text") }.getOrNull() }.orEmpty()

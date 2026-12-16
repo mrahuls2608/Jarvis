@@ -199,25 +199,25 @@ object CommandParser {
 
         if (s in setOf("help", "what can you do", "what can i say", "commands")) return Command.Help
 
-        if (s.matches(Regex("(?:play )?(?:the )?next(?: song| track| one| music)?|skip(?: this| it| song| this song| the song| track)?|change (?:the )?(?:song|track)|play (?:the )?next (?:song|track)|go to (?:the )?next (?:song|track)?"))
+        if (s.matches(Regex("(?:play )?(?:the )?next(?: song| track| one| music)?|go next|(?:play )?(?:another|a different|different) song|change song|skip(?: this| it| song| this song| the song| track)?|change (?:the )?(?:song|track)|play (?:the )?next (?:song|track)|go to (?:the )?next (?:song|track)?"))
         ) return Command.NextSong
 
         if (s.matches(Regex("(?:play )?(?:the )?(?:previous|last|prior)(?: song| track| one)?|go back(?: a song)?|back|go to (?:the )?previous (?:song|track)?|replay(?: song)?"))
         ) return Command.PreviousSong
 
-        if (s.matches(Regex("pause(?: the)?(?: music| song| it| track)?|stop(?: the)?(?: music| song| playing| it)|mute(?: music)?"))
+        if (s.matches(Regex("pause(?: the)?(?: music| song| it| track)?|stop(?: the)?(?: music| song| songs| playing| it)|mute(?: (?:the )?music)?"))
         ) return Command.Pause
 
-        if (s.matches(Regex("play|resume|continue|unpause|play (?:the )?(?:music|song|it)|resume (?:the )?(?:music|song|it)|start (?:the )?(?:music|song)|continue (?:the )?(?:music|song)"))
+        if (s.matches(Regex("play|resume|continue|unpause|play (?:the )?(?:music|song|songs|it)|play (?:a|some) (?:song|songs|music)|start (?:the )?music|resume (?:the )?music|resume (?:the )?(?:music|song|it)|start (?:the )?(?:music|song)|continue (?:the )?(?:music|song)"))
         ) return Command.Play
 
-        if (s.matches(Regex("(?:volume up|louder|increase (?:the )?volume|turn (?:it |the volume )?up|raise (?:the )?volume)(?: a bit)?"))
+        if (s.matches(Regex("(?:(?:a )?(?:little |bit |a bit )?louder|increase|raise|volume (?:up|increase|high|higher)|(?:increase|raise) (?:the )?(?:volume|sound)|turn (?:it |the volume |the sound )?up|sound up|more volume|full volume|too low|can't hear|cant hear|call volume up)(?: a bit| a little| please)?"))
         ) return Command.VolumeUp
 
-        if (s.matches(Regex("(?:volume down|quieter|softer|decrease (?:the )?volume|lower (?:the )?volume|reduce (?:the )?volume|turn (?:it |the volume )?down)(?: a bit)?"))
+        if (s.matches(Regex("(?:quieter|softer|decrease|reduce|lower|volume (?:down|decrease|reduce|low|lower)|(?:decrease|reduce|lower) (?:the )?(?:volume|sound)|turn (?:it |the volume |the sound )?down|sound down|less volume|too loud|call volume down)(?: a bit| a little| please)?"))
         ) return Command.VolumeDown
 
-        if (s.matches(Regex("(?:what|which|whats|what's)(?: is)? (?:song|this song|the song|playing|is playing|song is (?:this|playing)|this)(?: song)?|(?:what|which) song is (?:this|playing)|now playing|who is singing|whats playing|what's playing"))
+        if (s.matches(Regex("(?:what|which|whats|what's)(?: is)? (?:song|this song|the song|playing|is playing|song is (?:this|playing)|this)(?: song)?|(?:what|which) song is (?:this|playing)|now playing|who is singing|whats playing|what's playing|song name|which song|what's this song|whats this song"))
         ) return Command.NowPlaying
 
         if (Regex("\\bturn\\b").containsMatchIn(s) && Regex("\\b(?:next|when|where|which|how far)\\b").containsMatchIn(s) ||

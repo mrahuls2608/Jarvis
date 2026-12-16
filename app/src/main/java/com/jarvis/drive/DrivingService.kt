@@ -67,7 +67,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         JarvisSession.setState(JarvisState.THINKING)
         commands = CommandListener(this,
             onCommand = { text -> handler.post { onCommandHeard(text) } },
-            onLevel = { speaking -> JarvisSession.level(if (speaking) 0.7f else 0f) },
+            onLevel = { v -> JarvisSession.level(v) },
             onPartial = { text -> JarvisSession.live(text) },
             onProblem = { msg -> handler.post { reportProblem(msg) } },
             onNotACommand = { handler.post { if (!standby && mode == Mode.COMMANDS) JarvisSession.hint("I heard you, but that's not a command I know. Say \"help\".") } })

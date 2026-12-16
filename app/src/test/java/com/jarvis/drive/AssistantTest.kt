@@ -148,6 +148,14 @@ class CommandParserTest {
         assertEquals(Command.SetWakeWord("daddy's home"), p("Jarvis, change the wake up call to daddy's home"))
         assertEquals(Command.SetWakeWord(null), p("change wake word"))
     }
+
+    @Test
+    fun volumeAnyWay() {
+        for (t in listOf("increase", "increase the volume", "volume increase", "raise the volume", "louder", "a bit louder", "sound up", "turn it up"))
+            assertEquals(t, Command.VolumeUp, p(t))
+        for (t in listOf("reduce", "reduce the volume", "volume reduce", "decrease", "lower the volume", "too loud", "sound down", "turn it down"))
+            assertEquals(t, Command.VolumeDown, p(t))
+    }
 }
 
 class AssistantTest {
