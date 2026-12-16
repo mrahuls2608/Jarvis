@@ -53,7 +53,8 @@ jobs:
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           $BT/aapt2 dump badging Jarvis.apk | grep -E "package:|SdkVersion|debuggable|testOnly" || true
-          $BT/apksigner verify --verbose Jarvis.apk | head -8
+          $BT/apksigner verify --verbose --min-sdk-version 21 Jarvis.apk | head -5
+          unzip -l Jarvis.apk | grep META-INF
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
