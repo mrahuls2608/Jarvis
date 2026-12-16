@@ -1,0 +1,164 @@
+package com.jarvis.drive
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.provider.ContactsContract
+import android.telecom.PhoneAccountHandle
+import android.telecom.TelecomManager
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
+import android.view.KeyEvent
+
+/** Reads contacts and places calls. Looks things up only when asked; keeps nothing. */
+class AndroidPhone(private val context: Context) : Phone {
+
+    private fun has(permission: String) =
+        context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    override fun findContacts(query: String): List<Contact> {
+        if (!has(Manifest.permission.READ_CONTACTS)) return emptyList()
+        val full = lookup(query)
+        if (full.isNotEmpty()) return full
+        // Speech often adds or drops a word: fall back to the first word.
+        val first = query.split(" ").firstOrNull { it.length >= 2 } ?: return emptyList()
+        return if (first != query) lookup(first) else emptyList()
+    }
+
+    private fun lookup(query: String): List<Contact> {
+        val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER,
+            ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY,
+            ContactsContract.CommonDataKinds.Phone.TYPE,
+        )
+        val selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?"
+        val rows = mutableListOf<Triple<Contact, Boolean, Int>>()
+        context.contentResolver.query(uri, projection, selection, arrayOf("%$query%"), null)?.use { c ->
+            while (c.moveToNext()) {
+                val name = c.getString(0) ?: continue
+                val number = c.getString(1) ?: continue
+                rows += Triple(Contact(name, number), c.getInt(2) == 1, c.getInt(3))
+            }
+        }
+        val q = query.lowercase()
+        // One number per person: primary, then mobile, then whatever came first.
+        return rows.groupBy { it.first.name }
+            .map { (_, numbers) ->
+                (numbers.firstOrNull { it.second }
+                    ?: numbers.firstOrNull { it.third == ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE }
+                    ?: numbers.first()).first
+            }
+            .sortedWith(compareBy<Contact>(
+                { if (it.name.lowercase() == q) 0 else if (it.name.lowercase().startsWith(q)) 1 else 2 },
+                { it.name.length },
+            ))
+    }
+
+    /** Calling SIMs, sorted by slot so "SIM 1" really is the first slot. */
+    private fun simAccounts(): List<PhoneAccountHandle> {
+        if (!has(Manifest.permission.READ_PHONE_STATE)) return emptyList()
+        return try {
+            val telecom = context.getSystemService(TelecomManager::class.java)
+            val accounts = telecom.callCapablePhoneAccounts
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val telephony = context.getSystemService(TelephonyManager::class.java)
+                val subs = context.getSystemService(SubscriptionManager::class.java)
+                accounts.sortedBy { handle ->
+                    val subId = telephony.getSubscriptionId(handle)
+                    subs.getActiveSubscriptionInfo(subId)?.simSlotIndex ?: Int.MAX_VALUE
+                }
+            } else accounts
+        } catch (e: SecurityException) {
+            emptyList()
+        }
+    }
+
+    override fun simCount(): Int = simAccounts().size
+
+    override fun placeCall(number: String, sim: Int?): Boolean {
+        if (!has(Manifest.permission.CALL_PHONE)) return false
+        return try {
+            val telecom = context.getSystemService(TelecomManager::class.java)
+            val extras = Bundle()
+            if (sim != null) {
+                simAccounts().getOrNull(sim - 1)?.let {
+                    extras.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, it)
+                }
+            }
+            telecom.placeCall(Uri.fromParts("tel", number, null), extras)
+            true
+        } catch (e: SecurityException) {
+            false
+        }
+    }
+}
+
+/** Controls whatever app is playing music (Spotify, YouTube Music, ...). */
+class AndroidMedia(private val context: Context) : Media {
+
+    private val audio = context.getSystemService(AudioManager::class.java)
+
+    /** Needs notification access; without it we fall back to media buttons. */
+    private fun controller(): MediaController? = try {
+        val msm = context.getSystemService(MediaSessionManager::class.java)
+        val sessions = msm.getActiveSessions(ComponentName(context, JarvisNotificationListener::class.java))
+        sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: sessions.firstOrNull()
+    } catch (e: SecurityException) {
+        null
+    }
+
+    private fun pressKey(code: Int) {
+        val t = SystemClock.uptimeMillis()
+        audio.dispatchMediaKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
+        audio.dispatchMediaKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0))
+    }
+
+    override fun next() {
+        controller()?.transportControls?.skipToNext() ?: pressKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+    }
+
+    override fun previous() {
+        controller()?.transportControls?.skipToPrevious() ?: pressKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+    }
+
+    override fun pause() {
+        controller()?.transportControls?.pause() ?: pressKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+    }
+
+    override fun play() {
+        controller()?.transportControls?.play() ?: pressKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+    }
+
+    override fun volumeUp() = repeat(2) {
+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+    }
+
+    override fun volumeDown() = repeat(2) {
+        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+    }
+
+    override fun nowPlaying(): String? {
+        val meta = controller()?.metadata ?: return null
+        val title = meta.getString(MediaMetadata.METADATA_KEY_TITLE) ?: return null
+        val artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST)
+        return if (artist.isNullOrBlank()) title else "$title by $artist"
+    }
+}
+
+/** Reads the turn Google Maps is showing in its notification. */
+class AndroidNavigation(private val context: Context) : Navigation {
+    override fun canReadNavigation() = JarvisNotificationListener.isEnabled(context)
+    override fun nextTurn(): String? = JarvisNotificationListener.currentDirections
+}

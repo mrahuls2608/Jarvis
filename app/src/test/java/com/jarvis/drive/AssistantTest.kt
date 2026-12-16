@@ -1,0 +1,207 @@
+package com.jarvis.drive
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.Calendar
+
+class CommandParserTest {
+
+    private fun p(s: String) = CommandParser.parse(s)
+
+    @Test fun music() {
+        assertEquals(Command.NextSong, p("go to the next song"))
+        assertEquals(Command.NextSong, p("Next song"))
+        assertEquals(Command.NextSong, p("Jarvis, skip"))
+        assertEquals(Command.NextSong, p("play next song please"))
+        assertEquals(Command.PreviousSong, p("previous song"))
+        assertEquals(Command.PreviousSong, p("go back"))
+        assertEquals(Command.Pause, p("pause"))
+        assertEquals(Command.Pause, p("stop the music"))
+        assertEquals(Command.Play, p("play"))
+        assertEquals(Command.Play, p("resume music"))
+        assertEquals(Command.VolumeUp, p("volume up"))
+        assertEquals(Command.VolumeDown, p("turn it down"))
+        assertEquals(Command.NowPlaying, p("what song is this"))
+    }
+
+    @Test fun calls() {
+        assertEquals(Command.Call("rahul"), p("call Rahul"))
+        assertEquals(Command.Call("mom"), p("Call mom."))
+        assertEquals(Command.Call("rahul sharma"), p("hey jarvis call to Rahul Sharma"))
+        assertEquals(Command.Call("priya", 2), p("call Priya on SIM 2"))
+        assertEquals(Command.Call("priya", 1), p("call priya using sim one"))
+        assertEquals(Command.Call("dad", 2), p("call dad sim two"))
+        assertEquals(Command.Call("98765 43210"), p("dial 98765 43210"))
+    }
+
+    @Test fun simAnswers() {
+        assertEquals(Command.ChooseSim(1), p("SIM 1"))
+        assertEquals(Command.ChooseSim(1), p("sim one"))
+        assertEquals(Command.ChooseSim(2), p("SIM 2"))
+        assertEquals(Command.ChooseSim(2), p("seem two"))
+        assertEquals(Command.ChooseSim(2), p("sim to"))
+        assertEquals(Command.ChooseSim(1), p("first"))
+        assertEquals(Command.ChooseSim(2), p("second sim"))
+        assertEquals(Command.ChooseSim(2), p("use sim 2"))
+    }
+
+    @Test fun questions() {
+        assertEquals(Command.Time, p("What is the time?"))
+        assertEquals(Command.Time, p("what time is it"))
+        assertEquals(Command.Time, p("tell me the time"))
+        assertEquals(Command.Date, p("what's the date today"))
+        assertEquals(Command.NextTurn, p("when is the next turn"))
+        assertEquals(Command.NextTurn, p("where do I turn next"))
+        assertEquals(Command.NextTurn, p("directions"))
+    }
+
+    @Test fun control() {
+        assertEquals(Command.Cancel, p("cancel"))
+        assertEquals(Command.StopDrivingMode, p("stop driving mode"))
+        assertEquals(Command.StopDrivingMode, p("stop listening"))
+        assertEquals(Command.Help, p("what can you do"))
+    }
+
+    @Test fun ignoresChatter() {
+        assertNull(p("I think we should get lunch after this"))
+        assertNull(p("the weather is nice"))
+        assertNull(p("jarvis"))
+        assertNull(p(""))
+    }
+}
+
+class AssistantTest {
+
+    private class FakePhone(var sims: Int) : Phone {
+        val contacts = listOf(
+            Contact("Mom", "111"), Contact("Rahul Sharma", "222"), Contact("Rahul Kumar", "333"), Contact("Priya", "444"),
+        )
+        val calls = mutableListOf<Pair<String, Int?>>()
+        override fun findContacts(query: String) = contacts.filter { it.name.contains(query, ignoreCase = true) }
+        override fun simCount() = sims
+        override fun placeCall(number: String, sim: Int?): Boolean { calls += number to sim; return true }
+    }
+
+    private class FakeMedia : Media {
+        val actions = mutableListOf<String>()
+        override fun next() { actions += "next" }
+        override fun previous() { actions += "previous" }
+        override fun pause() { actions += "pause" }
+        override fun play() { actions += "play" }
+        override fun volumeUp() { actions += "up" }
+        override fun volumeDown() { actions += "down" }
+        override fun nowPlaying() = "Kesariya by Arijit Singh"
+    }
+
+    private class FakeNav(var enabled: Boolean = true, var turn: String? = null) : Navigation {
+        override fun canReadNavigation() = enabled
+        override fun nextTurn() = turn
+    }
+
+    private lateinit var phone: FakePhone
+    private lateinit var media: FakeMedia
+    private lateinit var nav: FakeNav
+    private var clock = 0L
+    private lateinit var jarvis: Assistant
+
+    @Before fun setUp() {
+        phone = FakePhone(sims = 2)
+        media = FakeMedia()
+        nav = FakeNav()
+        clock = 1_000_000L
+        val fixedTime = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 16, 16, 35, 0) }.time
+        jarvis = Assistant(phone, media, nav, now = { fixedTime }, clockMillis = { clock })
+    }
+
+    private fun say(vararg heard: String) = jarvis.handle(heard.toList())
+
+    @Test fun nextSongSkipsSilently() {
+        assertNull(say("next song"))
+        assertEquals(listOf("next"), media.actions)
+    }
+
+    @Test fun usesSecondGuessWhenFirstIsGibberish() {
+        assertNull(say("nest on", "next song"))
+        assertEquals(listOf("next"), media.actions)
+    }
+
+    @Test fun callAsksForSimThenDials() {
+        assertEquals("Call Mom from SIM 1 or SIM 2?", say("call mom")!!.speech)
+        assertTrue(jarvis.isWaitingForSim)
+        val reply = say("SIM 2")!!
+        assertEquals("Calling Mom from SIM 2.", reply.speech)
+        assertTrue(phone.calls.isEmpty()) // waits until the sentence is spoken
+        reply.afterSpeech!!.invoke()
+        assertEquals(listOf("111" to 2), phone.calls)
+    }
+
+    @Test fun simInSameSentence() {
+        val reply = say("call priya on sim 1")!!
+        reply.afterSpeech!!.invoke()
+        assertEquals(listOf("444" to 1), phone.calls)
+    }
+
+    @Test fun singleSimCallsDirectly() {
+        phone.sims = 1
+        val reply = say("call mom")!!
+        assertEquals("Calling Mom.", reply.speech)
+        reply.afterSpeech!!.invoke()
+        assertEquals(listOf("111" to null), phone.calls)
+    }
+
+    @Test fun ambiguousNameAsksForFullName() {
+        assertEquals("I found Rahul Sharma and Rahul Kumar. Say call and the full name.", say("call rahul")!!.speech)
+        assertTrue(!jarvis.isWaitingForSim)
+    }
+
+    @Test fun unknownContact() {
+        assertEquals("I couldn't find bob in your contacts.", say("call bob")!!.speech)
+    }
+
+    @Test fun simWithoutPendingCallIsIgnored() {
+        assertNull(say("sim one"))
+        assertNull(say("to"))
+    }
+
+    @Test fun cancelPendingCall() {
+        say("call mom")
+        assertEquals("Okay, cancelled.", say("cancel")!!.speech)
+        assertNull(say("sim 1"))
+        assertTrue(phone.calls.isEmpty())
+    }
+
+    @Test fun pendingCallExpires() {
+        say("call mom")
+        clock += Assistant.PENDING_TIMEOUT_MS + 1
+        assertNull(say("sim 1"))
+    }
+
+    @Test fun time() {
+        assertEquals("It's 4:35 PM.", say("what's the time")!!.speech)
+        assertEquals("Today is Wednesday, 16 December.", say("what's the date")!!.speech)
+    }
+
+    @Test fun nextTurn() {
+        assertEquals("Google Maps isn't giving directions right now.", say("when is the next turn")!!.speech)
+        nav.turn = "300 metres. Turn left onto MG Road."
+        assertEquals("300 metres. Turn left onto MG Road.", say("when is the next turn")!!.speech)
+        nav.enabled = false
+        assertEquals("To read directions, open Jarvis and turn on notification access.", say("next turn")!!.speech)
+    }
+
+    @Test fun nowPlaying() {
+        assertEquals("This is Kesariya by Arijit Singh.", say("what's playing")!!.speech)
+    }
+
+    @Test fun chatterIsIgnored() {
+        assertNull(say("so anyway I told him"))
+        assertTrue(media.actions.isEmpty())
+    }
+
+    @Test fun stop() {
+        assertTrue(say("stop driving mode")!!.stopDrivingMode)
+    }
+}

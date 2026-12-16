@@ -1,0 +1,135 @@
+package com.jarvis.drive
+
+/** Everything Jarvis understands. Pure Kotlin, no Android, so it is unit-tested. */
+sealed class Command {
+    object NextSong : Command()
+    object PreviousSong : Command()
+    object Pause : Command()
+    object Play : Command()
+    object VolumeUp : Command()
+    object VolumeDown : Command()
+    object NowPlaying : Command()
+    object Time : Command()
+    object Date : Command()
+    object NextTurn : Command()
+    data class Call(val target: String, val sim: Int? = null) : Command()
+    data class ChooseSim(val sim: Int) : Command()
+    object Cancel : Command()
+    object StopDrivingMode : Command()
+    object Help : Command()
+}
+
+object CommandParser {
+
+    private val fillerPrefixes = listOf(
+        "hey jarvis", "ok jarvis", "okay jarvis", "hi jarvis", "jarvis",
+        "please", "can you", "could you", "would you", "will you", "i want to", "i wanna",
+        "hey", "ok", "okay",
+    )
+
+    private const val SIM_WORD = "(?:sim|seem|sym|cim|sin|sims|some)"
+    private const val ONE = "(?:1|one|won|first|1st)"
+    private const val TWO = "(?:2|two|to|too|second|2nd)"
+
+    private val simOnlyRegex = Regex(
+        "^(?:use |using |on |via |with |from |through )?(?:the )?(?:$SIM_WORD\\s*(?:card\\s*)?(?:number\\s*)?)?($ONE|$TWO)(?: sim| one)?$"
+    )
+    private val callRegex = Regex(
+        "^(?:make a call to|make a call|place a call to|give a call to|call up|call to|call|phone|dial|ring)\\s+(.+)$"
+    )
+    private val trailingSimRegex = Regex(
+        "\\s+(?:on|using|with|from|via|through|by)\\s+(?:the\\s+)?$SIM_WORD\\s*($ONE|$TWO)$"
+    )
+    private val trailingSimRegex2 = Regex("\\s+$SIM_WORD\\s*($ONE|$TWO)$")
+
+    fun normalize(raw: String): String {
+        var s = raw.lowercase()
+            .replace("’", "'")
+            .replace(Regex("[^a-z0-9' +]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        var changed = true
+        while (changed) {
+            changed = false
+            for (p in fillerPrefixes) {
+                if (s == p) return ""
+                if (s.startsWith("$p ")) {
+                    s = s.removePrefix("$p ").trim(); changed = true
+                }
+            }
+        }
+        s = s.removeSuffix(" please").removeSuffix(" jarvis").trim()
+        return s
+    }
+
+    fun parse(raw: String): Command? {
+        val s = normalize(raw)
+        if (s.isEmpty()) return null
+
+        // Stop the whole assistant (check before "stop music").
+        if (s.matches(Regex("(?:stop|exit|end|close|quit|turn off|switch off|disable) (?:the )?(?:driving mode|drive mode|jarvis|listening|assistant)")) ||
+            s in setOf("goodbye", "bye", "bye bye", "driving mode off", "stop listening")
+        ) return Command.StopDrivingMode
+
+        if (s in setOf("cancel", "cancel it", "cancel call", "cancel the call", "never mind", "nevermind",
+                "no", "don't call", "dont call", "do not call", "forget it", "leave it")
+        ) return Command.Cancel
+
+        simOnlyRegex.matchEntire(s)?.let { return Command.ChooseSim(simNumber(it.groupValues[1])) }
+
+        callRegex.matchEntire(s)?.let { m ->
+            var target = m.groupValues[1].trim()
+            var sim: Int? = null
+            val simMatch = trailingSimRegex.find(target) ?: trailingSimRegex2.find(target)
+            if (simMatch != null) {
+                sim = simNumber(simMatch.groupValues[1])
+                target = target.substring(0, simMatch.range.first).trim()
+            }
+            target = target.removePrefix("to ").removePrefix("my ").removePrefix("contact ").trim()
+                .removeSuffix(" now").removeSuffix(" for me").trim()
+            if (target.isNotEmpty() && target !in setOf("it", "him", "her", "them")) {
+                return Command.Call(target, sim)
+            }
+        }
+
+        if (s in setOf("help", "what can you do", "what can i say", "commands")) return Command.Help
+
+        if (s.matches(Regex("(?:play )?(?:the )?next(?: song| track| one| music)?|skip(?: this| it| song| this song| the song| track)?|change (?:the )?(?:song|track)|play (?:the )?next (?:song|track)|go to (?:the )?next (?:song|track)?"))
+        ) return Command.NextSong
+
+        if (s.matches(Regex("(?:play )?(?:the )?(?:previous|last|prior)(?: song| track| one)?|go back(?: a song)?|back|go to (?:the )?previous (?:song|track)?|replay(?: song)?"))
+        ) return Command.PreviousSong
+
+        if (s.matches(Regex("pause(?: the)?(?: music| song| it| track)?|stop(?: the)?(?: music| song| playing| it)?|mute(?: music)?"))
+        ) return Command.Pause
+
+        if (s.matches(Regex("play|resume|continue|unpause|play (?:the )?(?:music|song|it)|resume (?:the )?(?:music|song|it)|start (?:the )?(?:music|song)|continue (?:the )?(?:music|song)"))
+        ) return Command.Play
+
+        if (s.matches(Regex("(?:volume up|louder|increase (?:the )?volume|turn (?:it |the volume )?up|raise (?:the )?volume)(?: a bit)?"))
+        ) return Command.VolumeUp
+
+        if (s.matches(Regex("(?:volume down|quieter|softer|decrease (?:the )?volume|lower (?:the )?volume|reduce (?:the )?volume|turn (?:it |the volume )?down)(?: a bit)?"))
+        ) return Command.VolumeDown
+
+        if (s.matches(Regex("(?:what|which|whats|what's)(?: is)? (?:song|this song|the song|playing|is playing|song is (?:this|playing)|this)(?: song)?|(?:what|which) song is (?:this|playing)|now playing|who is singing|whats playing|what's playing"))
+        ) return Command.NowPlaying
+
+        if (Regex("\\bturn\\b").containsMatchIn(s) && Regex("\\b(?:next|when|where|which|how far)\\b").containsMatchIn(s) ||
+            s.matches(Regex(".*\\b(?:directions?|next instruction|where do i go|where should i go|how far(?: is it)?|next exit)\\b.*"))
+        ) return Command.NextTurn
+
+        if (s.matches(Regex(".*\\b(?:what|whats|what's|tell me|say)\\b.*\\btime\\b.*")) || s in setOf("time", "the time", "time now", "current time"))
+            return Command.Time
+
+        if (s.matches(Regex(".*\\b(?:what|whats|what's|tell me)\\b.*\\b(?:date|day)\\b.*")) || s in setOf("date", "today's date", "todays date"))
+            return Command.Date
+
+        return null
+    }
+
+    private fun simNumber(word: String): Int = when (word) {
+        "1", "one", "won", "first", "1st" -> 1
+        else -> 2
+    }
+}
