@@ -10,7 +10,7 @@ adb shell uiautomator dump /sdcard/ui.xml >/dev/null
 B=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep 'com.jarvis.drive:id/input' | grep -o 'bounds="[^"]*"' | head -1)
 read X1 Y1 X2 Y2 < <(echo "$B" | grep -o '[0-9]\+' | tr '\n' ' ')
 X=$(( (X1 + X2) / 2 )); Y=$(( (Y1 + Y2) / 2 ))
-for cmd in "what's%sthe%stime" "what's%sthe%sdate" "next%ssong" "when%sis%sthe%snext%sturn"; do
+for cmd in "what%sis%sthe%stime" "what%sis%sthe%sdate" "next%ssong" "when%sis%sthe%snext%sturn"; do
   adb shell input tap $X $Y
   sleep 1
   adb shell input text "$cmd"
