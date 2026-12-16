@@ -17,7 +17,24 @@ android {
         versionName = "1.0"
     }
 
+    // A permanent key (stored as a GitHub secret) lets new versions install over old ones.
+    val keystore = System.getenv("JARVIS_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    val keystorePassword = System.getenv("JARVIS_KEYSTORE_PASSWORD")
+    if (keystore != null && keystorePassword != null) {
+        signingConfigs {
+            create("jarvis") {
+                storeFile = keystore
+                storePassword = keystorePassword
+                keyAlias = "jarvis"
+                keyPassword = keystorePassword
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfigs.findByName("jarvis")?.let { signingConfig = it }
+        }
         release {
             isMinifyEnabled = false
         }

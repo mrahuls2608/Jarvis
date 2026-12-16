@@ -51,6 +51,20 @@ class MainActivity : Activity() {
                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
             )
         }
+        handleShortcut(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShortcut(intent)
+    }
+
+    /** Long-press the app icon -> "Start driving": starts listening straight away. */
+    private fun handleShortcut(intent: Intent?) {
+        if (intent?.action == ACTION_START_DRIVING && !DrivingService.isRunning) {
+            intent.action = null
+            toggleDrivingMode()
+        }
     }
 
     override fun onResume() {
@@ -117,5 +131,6 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_PERMISSIONS = 1
         private const val REQ_START = 2
+        const val ACTION_START_DRIVING = "com.jarvis.drive.START_DRIVING"
     }
 }

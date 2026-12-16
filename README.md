@@ -1,6 +1,6 @@
 # Jarvis – voice driving mode for Android
 
-Tap **START** once before you drive, then just talk. Jarvis keeps listening, even with the screen off, and does what you say.
+Tap **START** once before you drive (or long-press the Jarvis icon → **Start driving**), then just talk. Jarvis keeps listening, even with the screen off, and does what you say.
 
 | Say | Jarvis does |
 |---|---|
@@ -22,7 +22,7 @@ You can start with "Jarvis…" or not — both work. Anything that isn't a comma
 1. On GitHub, open this repo → **Actions** tab → the latest green **Build APK** run.
 2. Under **Artifacts**, download **Jarvis-apk** (a zip). Unzip it to get `app-debug.apk`.
 3. Open the APK on your phone. Android will ask you to allow installing from your browser/files app — allow it once.
-4. If you are updating, uninstall the old Jarvis first (each build is signed with a new test key).
+4. Updating: once the permanent signing key is set up (GitHub secrets `JARVIS_KEYSTORE_B64` and `JARVIS_KEYSTORE_PASSWORD`), new versions install over the old one. Without it, uninstall the old Jarvis first.
 
 ## One-time setup (inside the app)
 

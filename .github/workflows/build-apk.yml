@@ -20,7 +20,20 @@ jobs:
       - name: Run tests
         run: ./gradlew --no-daemon testDebugUnitTest
 
+      - name: Load signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.JARVIS_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/jarvis.jks"
+            echo "JARVIS_KEYSTORE=$RUNNER_TEMP/jarvis.jks" >> "$GITHUB_ENV"
+          else
+            echo "No signing key secret; using a throwaway debug key."
+          fi
+
       - name: Build APK
+        env:
+          JARVIS_KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
         run: ./gradlew --no-daemon assembleDebug
 
       - name: Upload APK
