@@ -250,7 +250,8 @@ class MainActivity : Activity() {
                 setOnClickListener { JarvisSession.clear() }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        if (grew || state == JarvisState.HEARING || state == JarvisState.THINKING) {
+        // Start at the top (orb) on an empty chat; follow the conversation once it starts.
+        if (messages.isNotEmpty() && (grew || state == JarvisState.HEARING || state == JarvisState.THINKING)) {
             scroll.post { scroll.smoothScrollTo(0, chatList.bottom) }
         }
     }
