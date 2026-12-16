@@ -348,11 +348,15 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             override fun onError(error: Int) {
                 cancelOneShot()
                 handler.post {
-                    if (error == 12 || error == 13) preferOffline = false // offline language not downloaded
-                    if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                    val offlineMissing = (error == 12 || error == 13) && preferOffline
+                    // Offline English not downloaded: quietly switch to normal recognition and retry.
+                    if (offlineMissing) preferOffline = false
+                    if (!offlineMissing && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                         reportProblem("The phone's speech recogniser failed (${recognizerError(error)}).")
                     }
-                    if (kind == Listen.COMMANDS) {
+                    if (offlineMissing) {
+                        listenOnce(kind)
+                    } else if (kind == Listen.COMMANDS) {
                         handler.postDelayed({ listenForCommands() }, 300)
                     } else {
                         say(Reply("Sorry, I didn't catch that."))
