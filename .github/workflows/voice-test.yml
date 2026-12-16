@@ -1,0 +1,22 @@
+name: Voice model test
+
+# Runs when a commit message contains [voicetest].
+on:
+  push:
+
+jobs:
+  voice:
+    if: contains(github.event.head_commit.message, '[voicetest]')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [vosk-model-small-en-in-0.4, vosk-model-small-en-us-0.15]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng sox >/dev/null
+      - run: pip install -q vosk
+      - run: |
+          curl -sSL -o m.zip https://alphacephei.com/vosk/models/${{ matrix.model }}.zip
+          unzip -q m.zip && ls ${{ matrix.model }}
+      - run: python .github/scripts/voice_test.py ${{ matrix.model }}
