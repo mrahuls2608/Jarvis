@@ -82,9 +82,15 @@ class MainActivity : Activity() {
         micButton.setOnClickListener { toggleDrivingMode() }
         findViewById<View>(R.id.sendButton).setOnClickListener { send() }
         input.setOnEditorActionListener { _, actionId, event ->
-            val enter = event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER &&
-                event.action == android.view.KeyEvent.ACTION_DOWN
-            if (actionId == EditorInfo.IME_ACTION_SEND || enter) { send(); true } else false
+            when {
+                // Hardware/emulator Enter: send on key-down, swallow the matching key-up.
+                event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER -> {
+                    if (event.action == android.view.KeyEvent.ACTION_DOWN) send()
+                    true
+                }
+                actionId == EditorInfo.IME_ACTION_SEND -> { send(); true }
+                else -> false
+            }
         }
         permissionsButton.setOnClickListener { requestPermissions(runtimePermissions, REQ_PERMISSIONS) }
         notificationButton.setOnClickListener {
@@ -147,10 +153,7 @@ class MainActivity : Activity() {
 
     private fun send(textOverride: String? = null) {
         val text = (textOverride ?: input.text.toString()).trim()
-        if (text.isEmpty()) {
-            if (textOverride == null) toggleDrivingMode()
-            return
-        }
+        if (text.isEmpty()) return
         if (textOverride == null) input.setText("")
         if (DrivingService.isRunning) {
             startService(
