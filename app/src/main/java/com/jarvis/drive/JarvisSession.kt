@@ -21,6 +21,21 @@ object JarvisSession {
     var state = JarvisState.OFF
         private set
 
+    /** The phone has no usable text-to-speech voice (setup card offers to install one). */
+    @Volatile var voiceMissing = false
+
+    /**
+     * "Only when I say Jarvis": ignore everything that doesn't start with "Jarvis".
+     * This on/off switch is the one thing Jarvis remembers (it's a setting, not your data).
+     */
+    fun wakeWordOnly(context: Context): Boolean =
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("wake_word_only", false)
+
+    fun setWakeWordOnly(context: Context, on: Boolean) {
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("wake_word_only", on).apply()
+        onChange?.invoke()
+    }
+
     /** Chat or state changed: redraw. */
     var onChange: (() -> Unit)? = null
     /** Microphone loudness 0..1, ~10 times a second, for the orb. */

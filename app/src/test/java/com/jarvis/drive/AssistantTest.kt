@@ -68,7 +68,7 @@ class CommandParserTest {
     @Test fun ignoresChatter() {
         assertNull(p("I think we should get lunch after this"))
         assertNull(p("the weather is nice"))
-        assertNull(p("jarvis"))
+        assertEquals(Command.Wake, p("jarvis"))
         assertNull(p(""))
     }
 }
@@ -78,9 +78,11 @@ class AssistantTest {
     private class FakePhone(var sims: Int) : Phone {
         val contacts = listOf(
             Contact("Mom", "111"), Contact("Rahul Sharma", "222"), Contact("Rahul Kumar", "333"), Contact("Priya", "444"),
+            Contact("Amma ❤️", "555"), Contact("Amma Ji", "666"), Contact("Ammachi", "777"),
         )
         val calls = mutableListOf<Pair<String, Int?>>()
-        override fun findContacts(query: String) = contacts.filter { it.name.contains(query, ignoreCase = true) }
+        override fun findContacts(query: String) =
+            contacts.filter { it.name.contains(query.split(" ").first(), ignoreCase = true) }
         override fun simCount() = sims
         override fun placeCall(number: String, sim: Int?): Boolean { calls += number to sim; return true }
     }
@@ -118,18 +120,55 @@ class AssistantTest {
 
     private fun say(vararg heard: String) = jarvis.handle(heard.toList())
 
-    @Test fun nextSongSkipsSilently() {
-        assertNull(say("next song"))
-        assertEquals(listOf("next"), media.actions)
+    @Test fun musicCommandsAnswerOutLoud() {
+        assertEquals("Next song.", say("next song")!!.speech)
+        assertEquals("Playing.", say("play music")!!.speech)
+        assertEquals("Paused.", say("pause music")!!.speech)
+        assertEquals("Volume up.", say("volume up")!!.speech)
+        assertEquals(listOf("next", "play", "pause", "up"), media.actions)
     }
 
     @Test fun usesSecondGuessWhenFirstIsGibberish() {
-        assertNull(say("nest on", "next song"))
+        assertEquals("Next song.", say("nest on", "next song")!!.speech)
         assertEquals(listOf("next"), media.actions)
     }
 
+    @Test fun ammaCallsAmmaNotAmmaJi() {
+        val reply = say("call amma")!!
+        assertEquals("Calling Amma ❤️. SIM 1 or SIM 2?", reply.speech)
+        say("sim one")!!.afterSpeech!!.invoke()
+        assertEquals(listOf("555" to 1), phone.calls)
+    }
+
+    @Test fun ammaJiStillReachable() {
+        say("call amma ji on sim 2")!!.afterSpeech!!.invoke()
+        assertEquals(listOf("666" to 2), phone.calls)
+    }
+
+    @Test fun ambiguousNameIsAskedByVoiceAndAnswered() {
+        val q = say("call rahul")!!
+        assertEquals(Listen.CHOICE, q.listen)
+        assertTrue(q.speech!!.contains("Rahul Kumar") && q.speech!!.contains("Rahul Sharma"))
+        assertEquals("Calling Rahul Sharma. SIM 1 or SIM 2?", say("sharma")!!.speech)
+    }
+
+    @Test fun ambiguousNameAnsweredWithFirst() {
+        say("call rahul")
+        assertEquals("Calling Rahul Kumar. SIM 1 or SIM 2?", say("the first one")!!.speech)
+    }
+
+    @Test fun bareCallAsksWho() {
+        val r = say("call")!!
+        assertEquals("Who should I call?", r.speech)
+        assertEquals(Listen.NAME, r.listen)
+    }
+
+    @Test fun wakeWordListensForAnything() {
+        assertEquals(Listen.ANYTHING, say("hey jarvis")!!.listen)
+    }
+
     @Test fun callAsksForSimThenDials() {
-        assertEquals("Call Mom from SIM 1 or SIM 2?", say("call mom")!!.speech)
+        assertEquals("Calling Mom. SIM 1 or SIM 2?", say("call mom")!!.speech)
         assertTrue(jarvis.isWaitingForSim)
         val reply = say("SIM 2")!!
         assertEquals("Calling Mom from SIM 2.", reply.speech)
@@ -152,13 +191,8 @@ class AssistantTest {
         assertEquals(listOf("111" to null), phone.calls)
     }
 
-    @Test fun ambiguousNameAsksForFullName() {
-        assertEquals("I found Rahul Sharma and Rahul Kumar. Say call and the full name.", say("call rahul")!!.speech)
-        assertTrue(!jarvis.isWaitingForSim)
-    }
-
     @Test fun unknownContact() {
-        assertEquals("I couldn't find Bob in your contacts.", say("call bob")!!.speech)
+        assertEquals("I couldn't find Bob in your contacts. Who should I call?", say("call bob")!!.speech)
     }
 
     @Test fun simWithoutPendingCallIsIgnored() {

@@ -17,6 +17,10 @@ sealed class Command {
     object Cancel : Command()
     object StopDrivingMode : Command()
     object Help : Command()
+    /** Just "Jarvis": listen for whatever comes next. */
+    object Wake : Command()
+    /** Just "call": ask who. */
+    object AskWhoToCall : Command()
 }
 
 object CommandParser {
@@ -63,8 +67,11 @@ object CommandParser {
     }
 
     fun parse(raw: String): Command? {
+        val plain = raw.lowercase().replace(Regex("[^a-z0-9' ]"), " ").replace(Regex("\\s+"), " ").trim()
+        if (plain.matches(Regex("(?:(?:hey|ok|okay|hi|hello) )?jarvis"))) return Command.Wake
         val s = normalize(raw)
         if (s.isEmpty()) return null
+        if (s in setOf("call", "make a call", "phone call", "call someone", "make a phone call")) return Command.AskWhoToCall
 
         // Stop the whole assistant (check before "stop music").
         if (s.matches(Regex("(?:stop|exit|end|close|quit|turn off|switch off|disable) (?:the )?(?:driving mode|drive mode|jarvis|listening|assistant)")) ||

@@ -24,23 +24,34 @@ import java.util.Locale
 
 /**
  * Driving mode. Runs in the foreground (with a notification) so it keeps listening with the
- * screen off. Loop: listen -> understand -> act/speak -> listen again.
- * What it hears is never saved: the last few lines are kept in memory only, for the screen.
+ * screen off.
+ *
+ * - Always on: [CommandListener], offline, doesn't touch your music, knows only commands.
+ * - For a name ("Who should I call?") or after "Jarvis", the phone's own recogniser listens
+ *   once, because it's much better at names. Music ducks only for those few seconds.
+ * - Every reply is spoken (through the car speakers, like navigation) and shown in the chat.
+ *
+ * Nothing it hears is saved.
  */
-class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListener {
+class DrivingService : Service(), TextToSpeech.OnInitListener {
 
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var audio: AudioManager
     private val assistant get() = JarvisSession.assistant(this)
+    private lateinit var commands: CommandListener
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var recognizer: SpeechRecognizer? = null
-    private var listening = false
-    private var speaking = false
+    private var oneShot: SpeechRecognizer? = null
+    private var mode = Mode.STARTING
     private var stopping = false
     private var focusRequest: AudioFocusRequest? = null
     private val afterSpeech = mutableMapOf<String, Reply>()
     private var utteranceCounter = 0
+    private var wasInCall = false
+    private var modelReady = false
+    private var modelFailed = false
+
+    private enum class Mode { STARTING, COMMANDS, SPEAKING, ONE_SHOT, IN_CALL }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -50,7 +61,18 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
         startInForeground()
         isRunning = true
         JarvisSession.setState(JarvisState.THINKING)
+        commands = CommandListener(this,
+            onCommand = { text -> handler.post { onCommandHeard(text) } },
+            onLevel = { speaking -> JarvisSession.level(if (speaking) 0.7f else 0f) })
+        commands.prepare(
+            onReady = { modelReady = true; maybeGreet() },
+            onFailed = {
+                modelFailed = true
+                JarvisSession.add(false, "Offline listening isn't available, so I'll use the phone's recogniser.")
+                maybeGreet()
+            })
         tts = TextToSpeech(this, this)
+        handler.postDelayed(watchdog, 2000)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -68,8 +90,9 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
         stopping = true
         isRunning = false
         handler.removeCallbacksAndMessages(null)
-        recognizer?.destroy()
-        recognizer = null
+        commands.destroy()
+        oneShot?.destroy()
+        oneShot = null
         tts?.stop()
         tts?.shutdown()
         tts = null
@@ -80,42 +103,62 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
         super.onDestroy()
     }
 
-    // ---------- Voice output ----------
+    // ---------- Start-up ----------
+
+    private var greeted = false
+    private var ttsInitDone = false
+
+    /** Greets once both the voice and the listener are ready. */
+    private fun maybeGreet() {
+        if (greeted || stopping || !ttsInitDone || !(modelReady || modelFailed)) return
+        greeted = true
+        say(Reply("Driving mode on. I'm listening."))
+    }
 
     override fun onInit(status: Int) {
-        val engine = tts ?: return
-        if (status != TextToSpeech.SUCCESS) {
-            JarvisSession.add(false, "Voice output isn't available on this phone, so I'll reply here in the chat.")
-            scheduleListen(0)
+        val engine = tts
+        ttsInitDone = true
+        if (status != TextToSpeech.SUCCESS || engine == null) {
+            JarvisSession.voiceMissing = true
+            JarvisSession.add(false, "I can't speak yet: this phone has no voice engine. Tap \"Install voice\" in Finish setup.")
+            maybeGreet()
             return
         }
-        engine.language = Locale.getDefault().takeIf {
-            engine.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE
-        } ?: Locale.ENGLISH
-        engine.setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-        )
+        val preferred = listOf(Locale("en", "IN"), Locale.getDefault(), Locale.US, Locale.ENGLISH)
+        val locale = preferred.firstOrNull { engine.isLanguageAvailable(it) >= TextToSpeech.LANG_AVAILABLE }
+        if (locale == null) {
+            JarvisSession.voiceMissing = true
+            JarvisSession.add(false, "The voice engine has no English voice. Tap \"Install voice\" in Finish setup.")
+        } else {
+            engine.language = locale
+            JarvisSession.voiceMissing = false
+        }
+        engine.setSpeechRate(1.05f)
+        // Same channel as Google Maps directions: goes to the car speakers and ducks the music.
+        engine.setAudioAttributes(speechAttributes)
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String) {}
             override fun onDone(utteranceId: String) {
                 handler.post { finishedSpeaking(utteranceId) }
             }
-
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String) {
                 handler.post { finishedSpeaking(utteranceId) }
             }
-
             override fun onError(utteranceId: String, errorCode: Int) {
                 handler.post { finishedSpeaking(utteranceId) }
             }
         })
-        ttsReady = true
-        say(Reply("Driving mode on. I'm listening."))
+        ttsReady = locale != null
+        maybeGreet()
     }
+
+    private val speechAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    // ---------- Speaking ----------
 
     /** Shows the reply in the chat and speaks it. */
     private fun say(reply: Reply) {
@@ -130,8 +173,9 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
             afterReply(reply)
             return
         }
-        stopListening()
-        speaking = true
+        mode = Mode.SPEAKING
+        commands.pause()
+        cancelOneShot()
         JarvisSession.setState(JarvisState.SPEAKING)
         requestFocus()
         val id = "u${utteranceCounter++}"
@@ -141,29 +185,27 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
 
     private fun finishedSpeaking(id: String) {
         val reply = afterSpeech.remove(id) ?: return
-        speaking = false
         releaseFocus()
         afterReply(reply)
     }
 
     private fun afterReply(reply: Reply) {
+        if (stopping) return
         reply.afterSpeech?.invoke()
         if (reply.stopDrivingMode) {
             stopSelf()
             return
         }
-        // After placing a call, give the phone a moment to switch into the call.
-        scheduleListen(if (reply.afterSpeech != null) 3000 else 250)
+        when (reply.listen) {
+            Listen.COMMANDS -> handler.postDelayed({ listenForCommands() }, if (reply.afterSpeech != null) 2500 else 300)
+            else -> handler.postDelayed({ listenOnce(reply.listen) }, 150)
+        }
     }
 
     private fun requestFocus() {
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            ).build()
+            .setAudioAttributes(speechAttributes)
+            .build()
         focusRequest = req
         audio.requestAudioFocus(req)
     }
@@ -173,80 +215,125 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
         focusRequest = null
     }
 
-    // ---------- Voice input ----------
+    // ---------- Listening ----------
 
-    private fun scheduleListen(delayMs: Long) {
-        handler.removeCallbacks(listenRunnable)
-        handler.postDelayed(listenRunnable, delayMs)
+    private fun listenForCommands() {
+        if (stopping || mode == Mode.SPEAKING) return
+        if (inCall()) {
+            enterCall()
+            return
+        }
+        if (modelFailed) {
+            // Fallback: the phone's recogniser in a loop (may pause music while it listens).
+            listenOnce(Listen.COMMANDS)
+            return
+        }
+        if (!modelReady) return
+        mode = Mode.COMMANDS
+        JarvisSession.setState(
+            if (assistant.isWaitingForSim) JarvisState.LISTENING else JarvisState.LISTENING
+        )
+        updateNotification(if (assistant.isWaitingForSim) "Waiting for SIM 1 or SIM 2" else "Listening")
+        commands.start()
     }
 
-    private val listenRunnable = Runnable { startListening() }
+    /** Heard by the offline listener. */
+    private fun onCommandHeard(text: String) {
+        if (mode != Mode.COMMANDS && mode != Mode.IN_CALL) return
+        // "Only when I say Jarvis": ignore anything not addressed to Jarvis, except the answer
+        // to a question Jarvis just asked (SIM 1 / SIM 2 / cancel).
+        val addressed = text.startsWith("jarvis") || text.startsWith("hey jarvis") || text.startsWith("ok jarvis")
+        val answering = assistant.isWaitingForSim || assistant.isWaitingForChoice
+        if (JarvisSession.wakeWordOnly(this) && !addressed && !answering) return
+        val understood = assistant.understand(listOf(text)) ?: return
+        JarvisSession.add(true, understood.first.replaceFirstChar { it.uppercase() })
+        run(understood.second)
+    }
 
-    private fun inCall() = audio.mode == AudioManager.MODE_IN_CALL ||
-        audio.mode == AudioManager.MODE_IN_COMMUNICATION || audio.mode == AudioManager.MODE_RINGTONE
-
-    private fun startListening() {
-        if (stopping || speaking || listening) return
-        if (inCall()) {
-            // The microphone belongs to the phone call; try again when it ends.
-            updateNotification("Paused during call")
-            JarvisSession.setState(JarvisState.IN_CALL)
-            scheduleListen(2000)
-            return
-        }
+    /** One accurate listen with the phone's recogniser: a name, a choice, or anything after "Jarvis". */
+    private fun listenOnce(kind: Listen) {
+        if (stopping) return
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            JarvisSession.add(false, "Speech recognition isn't available. Install or enable the Google app.")
-            scheduleListen(10_000)
+            say(Reply("I need the Google app for that. Please install or enable it."))
             return
         }
-        val rec = recognizer ?: SpeechRecognizer.createSpeechRecognizer(this).also {
-            it.setRecognitionListener(this)
-            recognizer = it
-        }
+        mode = Mode.ONE_SHOT
+        commands.release() // free the microphone
+        JarvisSession.setState(JarvisState.HEARING)
+        updateNotification("Listening…")
+        val rec = SpeechRecognizer.createSpeechRecognizer(this)
+        oneShot = rec
+        rec.setRecognitionListener(object : RecognitionListener {
+            override fun onResults(results: Bundle?) {
+                val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                cancelOneShot()
+                handler.post { onOneShotResult(kind, heard) }
+            }
+
+            override fun onError(error: Int) {
+                cancelOneShot()
+                handler.post {
+                    if (kind == Listen.COMMANDS) {
+                        handler.postDelayed({ listenForCommands() }, 300)
+                    } else {
+                        say(Reply("Sorry, I didn't catch that."))
+                    }
+                }
+            }
+
+            override fun onRmsChanged(rmsdB: Float) = JarvisSession.level(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+            override fun onEndOfSpeech() {
+                JarvisSession.level(0f)
+                JarvisSession.setState(JarvisState.THINKING)
+            }
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onPartialResults(partialResults: Bundle?) {}
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
-        listening = true
-        JarvisSession.setState(JarvisState.LISTENING)
-        updateNotification(if (assistant.isWaitingForSim) "Waiting for SIM 1 or SIM 2" else "Listening")
         try {
             rec.startListening(intent)
         } catch (e: Exception) {
-            listening = false
-            resetRecognizer()
-            scheduleListen(1000)
+            cancelOneShot()
+            listenForCommands()
         }
     }
 
-    private fun stopListening() {
-        handler.removeCallbacks(listenRunnable)
-        if (listening) {
-            recognizer?.cancel()
-            listening = false
+    private fun onOneShotResult(kind: Listen, heard: List<String>) {
+        if (stopping) return
+        if (heard.isEmpty()) {
+            if (kind == Listen.COMMANDS) listenForCommands() else say(Reply("Sorry, I didn't catch that."))
+            return
         }
-    }
-
-    private fun resetRecognizer() {
-        recognizer?.destroy()
-        recognizer = null
-    }
-
-    override fun onResults(results: Bundle?) {
-        listening = false
-        val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-        // Only real commands go into the chat; background talk is dropped on the spot.
-        val understood = assistant.understand(heard)
+        val understood = when (kind) {
+            Listen.NAME -> {
+                // A bare name is a call; "cancel" etc. still work.
+                assistant.understand(heard)?.takeIf { it.second !is Command.ChooseSim }
+                    ?: (heard.first() to Command.Call(heard.first().lowercase().removePrefix("call ").trim()))
+            }
+            else -> assistant.understand(heard)
+        }
         if (understood == null) {
-            JarvisSession.setState(JarvisState.LISTENING)
-            scheduleListen(100)
+            if (kind == Listen.COMMANDS) listenForCommands() else say(Reply("Sorry, I didn't catch that. Say help to hear what I can do."))
             return
         }
         JarvisSession.add(true, understood.first.replaceFirstChar { it.uppercase() })
         run(understood.second)
+    }
+
+    private fun cancelOneShot() {
+        oneShot?.let {
+            it.cancel()
+            it.destroy()
+        }
+        oneShot = null
     }
 
     /** Typed in the chat while driving mode is on: same as saying it. */
@@ -261,49 +348,48 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
     }
 
     private fun run(command: Command) {
+        JarvisSession.setState(JarvisState.THINKING)
         val reply = try {
             assistant.execute(command)
         } catch (e: Exception) {
             Reply("Sorry, that didn't work.")
-        }
-        if (reply?.speech != null) {
-            say(reply)
-        } else {
-            JarvisSession.describe(command)?.let { JarvisSession.add(false, it) }
-            if (reply != null) afterReply(reply) else {
-                JarvisSession.setState(JarvisState.LISTENING)
-                scheduleListen(250)
-            }
-        }
+        } ?: Reply(null)
+        say(reply)
     }
 
-    override fun onError(error: Int) {
-        listening = false
-        when (error) {
-            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
-                JarvisSession.add(false, "Microphone permission is missing. Tap Finish setup to allow it.")
-                stopSelf()
-            }
-            SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> {
-                resetRecognizer(); scheduleListen(800)
-            }
-            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> {
-                resetRecognizer(); scheduleListen(2000)
-            }
-            else -> scheduleListen(150) // silence / no match: just listen again
+    // ---------- Phone calls ----------
+
+    private fun inCall() = audio.mode == AudioManager.MODE_IN_CALL ||
+        audio.mode == AudioManager.MODE_IN_COMMUNICATION || audio.mode == AudioManager.MODE_RINGTONE
+
+    private fun enterCall() {
+        if (mode != Mode.IN_CALL) {
+            mode = Mode.IN_CALL
+            JarvisSession.setState(JarvisState.IN_CALL)
+            updateNotification("On a call")
         }
+        // Keep listening if the phone allows it: "volume up" then changes the call volume.
+        commands.start()
     }
 
-    override fun onReadyForSpeech(params: Bundle?) {}
-    override fun onBeginningOfSpeech() = JarvisSession.setState(JarvisState.HEARING)
-    override fun onRmsChanged(rmsdB: Float) = JarvisSession.level(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
-    override fun onBufferReceived(buffer: ByteArray?) {}
-    override fun onEndOfSpeech() {
-        JarvisSession.level(0f)
-        JarvisSession.setState(JarvisState.THINKING)
+    /** Every 2 s: notices calls starting/ending, and restarts listening if it ever stopped. */
+    private val watchdog: Runnable = object : Runnable {
+        override fun run() {
+            if (stopping) return
+            val call = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION
+            if (call && !wasInCall) {
+                // Loud and clear in the car: start every call at full call volume.
+                audio.setStreamVolume(
+                    AudioManager.STREAM_VOICE_CALL, audio.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL), 0
+                )
+                if (mode == Mode.COMMANDS) enterCall()
+            }
+            if (!call && wasInCall && mode == Mode.IN_CALL) listenForCommands()
+            wasInCall = call
+            if ((mode == Mode.COMMANDS || mode == Mode.IN_CALL) && modelReady) commands.start()
+            handler.postDelayed(this, 2000)
+        }
     }
-    override fun onPartialResults(partialResults: Bundle?) {}
-    override fun onEvent(eventType: Int, params: Bundle?) {}
 
     // ---------- Notification ----------
 

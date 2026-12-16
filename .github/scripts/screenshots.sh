@@ -28,5 +28,5 @@ for p in RECORD_AUDIO READ_CONTACTS CALL_PHONE READ_PHONE_STATE POST_NOTIFICATIO
   adb shell pm grant $P android.permission.$p
 done
 adb shell am start -n $P/.MainActivity -a com.jarvis.drive.START_DRIVING
-sleep 6
+sleep 15
 adb exec-out screencap -p > shot3.png

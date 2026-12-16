@@ -17,6 +17,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Cache voice model
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/model-en-us
+          key: vosk-model-small-en-us-0.15
+
       - name: Run tests
         run: ./gradlew --no-daemon testDebugUnitTest
 

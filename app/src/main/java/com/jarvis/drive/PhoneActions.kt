@@ -28,42 +28,32 @@ class AndroidPhone(private val context: Context) : Phone {
 
     override fun findContacts(query: String): List<Contact> {
         if (!has(Manifest.permission.READ_CONTACTS)) return emptyList()
-        val full = lookup(query)
-        if (full.isNotEmpty()) return full
-        // Speech often adds or drops a word: fall back to the first word.
-        val first = query.split(" ").firstOrNull { it.length >= 2 } ?: return emptyList()
-        return if (first != query) lookup(first) else emptyList()
-    }
-
-    private fun lookup(query: String): List<Contact> {
+        // Search loosely on the first word; ContactMatcher then picks the best one.
+        val first = ContactMatcher.norm(query).split(" ").firstOrNull { it.isNotEmpty() } ?: return emptyList()
         val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI
         val projection = arrayOf(
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
             ContactsContract.CommonDataKinds.Phone.NUMBER,
             ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY,
             ContactsContract.CommonDataKinds.Phone.TYPE,
+            ContactsContract.CommonDataKinds.Phone.STARRED,
         )
         val selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?"
-        val rows = mutableListOf<Triple<Contact, Boolean, Int>>()
-        context.contentResolver.query(uri, projection, selection, arrayOf("%$query%"), null)?.use { c ->
+        data class Row(val contact: Contact, val primary: Boolean, val type: Int)
+        val rows = mutableListOf<Row>()
+        context.contentResolver.query(uri, projection, selection, arrayOf("%$first%"), null)?.use { c ->
             while (c.moveToNext()) {
                 val name = c.getString(0) ?: continue
                 val number = c.getString(1) ?: continue
-                rows += Triple(Contact(name, number), c.getInt(2) == 1, c.getInt(3))
+                rows += Row(Contact(name, number, starred = c.getInt(4) == 1), c.getInt(2) == 1, c.getInt(3))
             }
         }
-        val q = query.lowercase()
         // One number per person: primary, then mobile, then whatever came first.
-        return rows.groupBy { it.first.name }
-            .map { (_, numbers) ->
-                (numbers.firstOrNull { it.second }
-                    ?: numbers.firstOrNull { it.third == ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE }
-                    ?: numbers.first()).first
-            }
-            .sortedWith(compareBy<Contact>(
-                { if (it.name.lowercase() == q) 0 else if (it.name.lowercase().startsWith(q)) 1 else 2 },
-                { it.name.length },
-            ))
+        return rows.groupBy { it.contact.name }.map { (_, numbers) ->
+            (numbers.firstOrNull { it.primary }
+                ?: numbers.firstOrNull { it.type == ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE }
+                ?: numbers.first()).contact
+        }
     }
 
     /** Calling SIMs, sorted by slot so "SIM 1" really is the first slot. */
@@ -141,12 +131,17 @@ class AndroidMedia(private val context: Context) : Media {
         controller()?.transportControls?.play() ?: pressKey(KeyEvent.KEYCODE_MEDIA_PLAY)
     }
 
+    override fun inCall() = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION
+
+    /** During a call this changes the call volume, otherwise the music volume. */
+    private fun stream() = if (inCall()) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
+
     override fun volumeUp() = repeat(2) {
-        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+        audio.adjustStreamVolume(stream(), AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
     }
 
     override fun volumeDown() = repeat(2) {
-        audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+        audio.adjustStreamVolume(stream(), AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
     }
 
     override fun nowPlaying(): String? {

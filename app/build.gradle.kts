@@ -13,8 +13,8 @@ android {
         applicationId = "com.jarvis.drive"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "2.0"
+        versionCode = 4
+        versionName = "3.0"
     }
 
     // A permanent key (stored as a GitHub secret) lets new versions install over old ones.
@@ -64,5 +64,34 @@ kotlin {
 }
 
 dependencies {
+    // Offline speech recognition for the always-on command listener.
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
+    implementation("com.alphacephei:vosk-android:0.3.47@aar")
     testImplementation("junit:junit:4.13.2")
 }
+
+// The offline voice model (~40 MB, Apache 2.0) is downloaded at build time, not stored in git.
+val voskModel = "vosk-model-small-en-us-0.15"
+val modelDir = file("src/main/assets/model-en-us")
+val downloadVoskModel by tasks.registering {
+    description = "Downloads the offline speech model into the app's assets."
+    outputs.dir(modelDir)
+    onlyIf { !File(modelDir, "uuid").exists() }
+    doLast {
+        val work = temporaryDir
+        val zip = File(work, "model.zip")
+        logger.lifecycle("Downloading $voskModel …")
+        uri("https://alphacephei.com/vosk/models/$voskModel.zip").toURL().openStream().use { input ->
+            zip.outputStream().use { input.copyTo(it) }
+        }
+        val unzipped = File(work, "unzipped")
+        unzipped.deleteRecursively()
+        project.copy { from(project.zipTree(zip)); into(unzipped) }
+        modelDir.deleteRecursively()
+        File(unzipped, voskModel).copyRecursively(modelDir)
+        // Vosk's StorageService re-unpacks the model on the phone when this id changes.
+        File(modelDir, "uuid").writeText(voskModel)
+        zip.delete()
+    }
+}
+tasks.named("preBuild") { dependsOn(downloadVoskModel) }
