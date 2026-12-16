@@ -6,6 +6,8 @@ adb shell am start -n $P/.MainActivity
 sleep 8
 adb exec-out screencap -p > shot1.png
 
+# Turn off the on-screen keyboard so typed keys go straight to the app.
+for i in $(adb shell ime list -s); do adb shell ime disable "$i"; done
 # Type a few commands into the message box (tap it once; it keeps focus after sending).
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null
 B=$(adb shell cat /sdcard/ui.xml | tr '>' '\n' | grep "$P:id/input" | grep -o 'bounds="[^"]*"' | head -1)
@@ -18,7 +20,6 @@ for cmd in "what%sis%sthe%stime" "what%sis%sthe%sdate" "next%ssong" "when%sis%st
   adb shell input keyevent 66
   sleep 2
 done
-adb shell input keyevent 4   # hide keyboard
 sleep 3
 adb exec-out screencap -p > shot2.png
 

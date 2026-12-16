@@ -97,21 +97,23 @@
                 android:orientation="vertical">
 
                 <!-- Hero: orb + greeting -->
-                <FrameLayout
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="260dp">
+                    android:layout_height="250dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
                     <com.jarvis.drive.OrbView
                         android:id="@+id/orb"
-                        android:layout_width="260dp"
-                        android:layout_height="260dp"
-                        android:layout_gravity="start" />
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_weight="1.15" />
 
                     <LinearLayout
-                        android:layout_width="wrap_content"
+                        android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_gravity="end|center_vertical"
-                        android:layout_marginEnd="22dp"
+                        android:layout_marginEnd="20dp"
+                        android:layout_weight="1"
                         android:orientation="vertical">
 
                         <TextView
@@ -127,6 +129,7 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:fontFamily="serif"
+                            android:lineSpacingMultiplier="0.95"
                             android:shadowColor="#A78BFA"
                             android:shadowRadius="18"
                             android:text="Driver"
@@ -136,14 +139,14 @@
 
                         <TextView
                             android:id="@+id/subGreeting"
-                            android:layout_width="130dp"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
+                            android:layout_marginTop="8dp"
                             android:text="Where are we heading today?"
                             android:textColor="#B9B0E6"
                             android:textSize="15sp" />
                     </LinearLayout>
-                </FrameLayout>
+                </LinearLayout>
 
                 <!-- Quick actions -->
                 <HorizontalScrollView

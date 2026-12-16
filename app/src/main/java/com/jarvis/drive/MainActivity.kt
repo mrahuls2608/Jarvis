@@ -356,10 +356,10 @@ class MainActivity : Activity() {
     private fun setGreeting() {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         findViewById<TextView>(R.id.greeting).text = when (hour) {
-            in 5..11 -> "Good morning"
-            in 12..16 -> "Good afternoon"
-            in 17..21 -> "Good evening"
-            else -> "Night drive?"
+            in 5..11 -> "Good\nmorning"
+            in 12..16 -> "Good\nafternoon"
+            in 17..21 -> "Good\nevening"
+            else -> "Night\ndrive?"
         }
         findViewById<TextView>(R.id.subGreeting).text = "Where are we heading today?"
     }
