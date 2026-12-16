@@ -121,6 +121,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     // ---------- Start-up ----------
 
     private var greeted = false
+    private var idleTicks = 0
     private var ttsInitDone = false
 
     /**
@@ -238,6 +239,8 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
 
     private fun finishedSpeaking(id: String) {
         val reply = afterSpeech.remove(id) ?: return
+        // Done speaking: leave Speaking mode, or listening would never start again.
+        if (mode == Mode.SPEAKING) mode = Mode.COMMANDS
         releaseFocus()
         afterReply(reply)
     }
@@ -367,15 +370,18 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
                 cancelOneShot()
                 handler.post {
                     val offlineMissing = (error == 12 || error == 13) && preferOffline
+                    // Recogniser hiccups (disconnected / busy): just try again, no warning.
+                    val transient = error == 11 || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                        error == SpeechRecognizer.ERROR_CLIENT
                     // Offline English not downloaded: quietly switch to normal recognition and retry.
                     if (offlineMissing) preferOffline = false
-                    if (!offlineMissing && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                    if (!offlineMissing && !transient && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                         reportProblem("The phone's speech recogniser failed (${recognizerError(error)}).")
                     }
                     if (offlineMissing) {
                         listenOnce(kind)
                     } else if (kind == Listen.COMMANDS) {
-                        handler.postDelayed({ listenForCommands() }, 300)
+                        handler.postDelayed({ listenForCommands() }, if (transient) 600 else 300)
                     } else {
                         say(Reply("Sorry, I didn't catch that."))
                     }
@@ -530,6 +536,11 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
                 if (changed && mode == Mode.COMMANDS) commands.release()
             }
             if ((mode == Mode.COMMANDS || mode == Mode.IN_CALL) && modelReady) commands.start()
+            // Phone recogniser: if nothing is listening and Jarvis isn't talking, start listening again.
+            if (modelFailed && greeted && !call && oneShot == null && mode != Mode.SPEAKING) {
+                if (++idleTicks >= 2) { idleTicks = 0; listenForCommands() }
+            } else idleTicks = 0
+            if (mode == Mode.SPEAKING && afterSpeech.isEmpty()) mode = Mode.COMMANDS
             handler.postDelayed(this, 2000)
         }
     }
