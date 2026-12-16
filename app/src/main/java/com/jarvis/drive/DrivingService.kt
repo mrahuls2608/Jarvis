@@ -31,7 +31,7 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
 
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var audio: AudioManager
-    private lateinit var assistant: Assistant
+    private val assistant get() = JarvisSession.assistant(this)
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var recognizer: SpeechRecognizer? = null
@@ -47,17 +47,19 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
     override fun onCreate() {
         super.onCreate()
         audio = getSystemService(AudioManager::class.java)
-        assistant = Assistant(AndroidPhone(this), AndroidMedia(this), AndroidNavigation(this))
         startInForeground()
         isRunning = true
-        post("Driving mode starting…")
+        JarvisSession.setState(JarvisState.THINKING)
         tts = TextToSpeech(this, this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                JarvisSession.add(false, "Driving mode off. Drive safe.")
+                stopSelf()
+            }
+            ACTION_TEXT -> intent.getStringExtra(EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let { onTyped(it) }
         }
         return START_NOT_STICKY
     }
@@ -73,7 +75,8 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
         tts = null
         releaseFocus()
         afterSpeech.clear()
-        post("Driving mode off")
+        JarvisSession.level(0f)
+        JarvisSession.setState(JarvisState.OFF)
         super.onDestroy()
     }
 
@@ -82,7 +85,7 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
     override fun onInit(status: Int) {
         val engine = tts ?: return
         if (status != TextToSpeech.SUCCESS) {
-            post("Text-to-speech isn't available on this phone")
+            JarvisSession.add(false, "Voice output isn't available on this phone, so I'll reply here in the chat.")
             scheduleListen(0)
             return
         }
@@ -111,12 +114,17 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
             }
         })
         ttsReady = true
-        speak(Reply("Driving mode on. I'm listening."))
+        say(Reply("Driving mode on. I'm listening."))
+    }
+
+    /** Shows the reply in the chat and speaks it. */
+    private fun say(reply: Reply) {
+        reply.speech?.let { JarvisSession.add(false, it) }
+        speak(reply)
     }
 
     private fun speak(reply: Reply) {
         val text = reply.speech
-        post("Jarvis: ${text ?: "(done)"}")
         val engine = tts
         if (text == null || engine == null || !ttsReady) {
             afterReply(reply)
@@ -124,6 +132,7 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
         }
         stopListening()
         speaking = true
+        JarvisSession.setState(JarvisState.SPEAKING)
         requestFocus()
         val id = "u${utteranceCounter++}"
         afterSpeech[id] = reply
@@ -181,11 +190,12 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
         if (inCall()) {
             // The microphone belongs to the phone call; try again when it ends.
             updateNotification("Paused during call")
+            JarvisSession.setState(JarvisState.IN_CALL)
             scheduleListen(2000)
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            post("Speech recognition isn't available. Install or enable the Google app.")
+            JarvisSession.add(false, "Speech recognition isn't available. Install or enable the Google app.")
             scheduleListen(10_000)
             return
         }
@@ -201,6 +211,7 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
         listening = true
+        JarvisSession.setState(JarvisState.LISTENING)
         updateNotification(if (assistant.isWaitingForSim) "Waiting for SIM 1 or SIM 2" else "Listening")
         try {
             rec.startListening(intent)
@@ -227,20 +238,50 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
     override fun onResults(results: Bundle?) {
         listening = false
         val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-        if (heard.isNotEmpty()) post("You: ${heard.first()}")
+        // Only real commands go into the chat; background talk is dropped on the spot.
+        val understood = assistant.understand(heard)
+        if (understood == null) {
+            JarvisSession.setState(JarvisState.LISTENING)
+            scheduleListen(100)
+            return
+        }
+        JarvisSession.add(true, understood.first.replaceFirstChar { it.uppercase() })
+        run(understood.second)
+    }
+
+    /** Typed in the chat while driving mode is on: same as saying it. */
+    private fun onTyped(text: String) {
+        JarvisSession.add(true, text)
+        val understood = assistant.understand(listOf(text))
+        if (understood == null) {
+            say(Reply("I didn't get that. Say help to hear what I can do."))
+            return
+        }
+        run(understood.second)
+    }
+
+    private fun run(command: Command) {
         val reply = try {
-            assistant.handle(heard)
+            assistant.execute(command)
         } catch (e: Exception) {
             Reply("Sorry, that didn't work.")
         }
-        if (reply == null) scheduleListen(100) else speak(reply)
+        if (reply?.speech != null) {
+            say(reply)
+        } else {
+            JarvisSession.describe(command)?.let { JarvisSession.add(false, it) }
+            if (reply != null) afterReply(reply) else {
+                JarvisSession.setState(JarvisState.LISTENING)
+                scheduleListen(250)
+            }
+        }
     }
 
     override fun onError(error: Int) {
         listening = false
         when (error) {
             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
-                post("Microphone permission is missing. Open Jarvis to allow it.")
+                JarvisSession.add(false, "Microphone permission is missing. Tap Finish setup to allow it.")
                 stopSelf()
             }
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> {
@@ -254,10 +295,13 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
     }
 
     override fun onReadyForSpeech(params: Bundle?) {}
-    override fun onBeginningOfSpeech() {}
-    override fun onRmsChanged(rmsdB: Float) {}
+    override fun onBeginningOfSpeech() = JarvisSession.setState(JarvisState.HEARING)
+    override fun onRmsChanged(rmsdB: Float) = JarvisSession.level(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
     override fun onBufferReceived(buffer: ByteArray?) {}
-    override fun onEndOfSpeech() {}
+    override fun onEndOfSpeech() {
+        JarvisSession.level(0f)
+        JarvisSession.setState(JarvisState.THINKING)
+    }
     override fun onPartialResults(partialResults: Bundle?) {}
     override fun onEvent(eventType: Int, params: Bundle?) {}
 
@@ -302,22 +346,12 @@ class DrivingService : Service(), RecognitionListener, TextToSpeech.OnInitListen
 
     companion object {
         const val ACTION_STOP = "com.jarvis.drive.STOP"
+        const val ACTION_TEXT = "com.jarvis.drive.TEXT"
+        const val EXTRA_TEXT = "text"
         private const val CHANNEL_ID = "driving"
         private const val NOTIFICATION_ID = 1
 
         @Volatile var isRunning = false
             private set
-
-        /** The screen shows the last few lines. Memory only; gone when the app closes. */
-        val recentLines = ArrayDeque<String>()
-        var onUpdate: (() -> Unit)? = null
-
-        private fun post(line: String) {
-            Handler(Looper.getMainLooper()).post {
-                recentLines.addLast(line)
-                while (recentLines.size > 8) recentLines.removeFirst()
-                onUpdate?.invoke()
-            }
-        }
     }
 }

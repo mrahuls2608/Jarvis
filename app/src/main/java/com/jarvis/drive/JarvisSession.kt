@@ -1,0 +1,87 @@
+package com.jarvis.drive
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+
+data class ChatMessage(val fromUser: Boolean, val text: String, val time: Long = System.currentTimeMillis())
+
+enum class JarvisState { OFF, LISTENING, HEARING, THINKING, SPEAKING, IN_CALL }
+
+/**
+ * The one conversation shared by the voice service and the chat screen.
+ * Lives in memory only: closing the app wipes it. Nothing is ever written to storage.
+ */
+object JarvisSession {
+
+    private val main = Handler(Looper.getMainLooper())
+    private var assistant: Assistant? = null
+
+    val messages = ArrayList<ChatMessage>()
+    var state = JarvisState.OFF
+        private set
+
+    /** Chat or state changed: redraw. */
+    var onChange: (() -> Unit)? = null
+    /** Microphone loudness 0..1, ~10 times a second, for the orb. */
+    var onLevel: ((Float) -> Unit)? = null
+
+    fun assistant(context: Context): Assistant = assistant ?: Assistant(
+        AndroidPhone(context.applicationContext),
+        AndroidMedia(context.applicationContext),
+        AndroidNavigation(context.applicationContext),
+    ).also { assistant = it }
+
+    fun setState(s: JarvisState) = onMain {
+        if (state != s) {
+            state = s
+            onChange?.invoke()
+        }
+    }
+
+    fun level(v: Float) = onMain { onLevel?.invoke(v) }
+
+    fun add(fromUser: Boolean, text: String) = onMain {
+        messages += ChatMessage(fromUser, text)
+        while (messages.size > 60) messages.removeAt(0)
+        onChange?.invoke()
+    }
+
+    fun clear() = onMain {
+        messages.clear()
+        onChange?.invoke()
+    }
+
+    /** Text for the chat when a command does its job silently (music controls). */
+    fun describe(command: Command): String? = when (command) {
+        Command.NextSong -> "⏭  Skipped to the next song"
+        Command.PreviousSong -> "⏮  Back to the previous song"
+        Command.Pause -> "⏸  Music paused"
+        Command.Play -> "▶  Music playing"
+        Command.VolumeUp -> "🔊  Volume up"
+        Command.VolumeDown -> "🔉  Volume down"
+        else -> null
+    }
+
+    /**
+     * Runs typed text (or a tapped shortcut) when the voice service is off.
+     * Replies appear in the chat instead of being spoken.
+     */
+    fun runTyped(context: Context, text: String) {
+        add(true, text)
+        val a = assistant(context)
+        val understood = a.understand(listOf(text))
+        if (understood == null) {
+            add(false, "I didn't get that. Try \"next song\", \"call Mom\", \"what's the time\" or \"help\".")
+            return
+        }
+        val reply = a.execute(understood.second)
+        val shown = reply?.speech ?: describe(understood.second)
+        if (shown != null) add(false, shown)
+        reply?.afterSpeech?.invoke()
+    }
+
+    private fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
+    }
+}

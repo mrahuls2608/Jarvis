@@ -55,11 +55,14 @@ class Assistant(
     val isWaitingForSim: Boolean get() = currentPending() != null
 
     /** [heard] are the speech recogniser's guesses, best first. Returns null to stay silent. */
-    fun handle(heard: List<String>): Reply? {
+    fun handle(heard: List<String>): Reply? = understand(heard)?.let { execute(it.second) }
+
+    /** Picks the first guess that is a command right now: (what was heard, the command). */
+    fun understand(heard: List<String>): Pair<String, Command>? {
         for (text in heard) {
             val command = CommandParser.parse(text) ?: continue
             if (command is Command.ChooseSim && currentPending() == null) continue
-            return execute(command)
+            return text to command
         }
         return null
     }

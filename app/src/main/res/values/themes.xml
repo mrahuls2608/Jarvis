@@ -1,10 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="JarvisTheme" parent="android:Theme.Material.NoActionBar">
-        <item name="android:colorPrimary">#0B0F14</item>
-        <item name="android:colorAccent">#2EC4B6</item>
-        <item name="android:windowBackground">#0B0F14</item>
-        <item name="android:statusBarColor">#0B0F14</item>
-        <item name="android:navigationBarColor">#0B0F14</item>
+        <item name="android:colorPrimary">#07051A</item>
+        <item name="android:colorAccent">#8B5CF6</item>
+        <item name="android:windowBackground">#07051A</item>
+        <item name="android:statusBarColor">#0B0820</item>
+        <item name="android:navigationBarColor">#030210</item>
+    </style>
+
+    <style name="SetupStep">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">8dp</item>
+        <item name="android:background">@drawable/pill</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">12dp</item>
+        <item name="android:textColor">#E6E1FF</item>
+        <item name="android:textSize">15sp</item>
     </style>
 </resources>
