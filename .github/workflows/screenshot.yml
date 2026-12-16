@@ -36,8 +36,7 @@ jobs:
         run: |
           for f in shot*.png; do
             [ -f "$f" ] || continue
-            convert "$f" -resize 540x -quality 78 "${f%.png}.jpg"
             echo "===BEGIN $f==="
-            base64 -w 0 "${f%.png}.jpg"; echo
+            base64 -w 0 "$f"; echo
             echo "===END $f==="
           done
