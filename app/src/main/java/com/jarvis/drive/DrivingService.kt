@@ -68,6 +68,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         commands = CommandListener(this,
             onCommand = { text -> handler.post { onCommandHeard(text) } },
             onLevel = { speaking -> JarvisSession.level(if (speaking) 0.7f else 0f) },
+            onPartial = { text -> JarvisSession.live(text) },
             onProblem = { msg -> handler.post { reportProblem(msg) } },
             onNotACommand = { handler.post { if (!standby && mode == Mode.COMMANDS) JarvisSession.hint("I heard you, but that's not a command I know. Say \"help\".") } })
         if (!JarvisSession.useOfflineListener(this)) {
@@ -111,6 +112,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         bluetooth.disconnect()
         afterSpeech.clear()
         JarvisSession.level(0f)
+        JarvisSession.live("")
         JarvisSession.recording = true
         JarvisSession.setState(JarvisState.OFF)
         super.onDestroy()
@@ -356,6 +358,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         rec.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle?) {
                 val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                heard.firstOrNull()?.let { JarvisSession.live(it) }
                 cancelOneShot()
                 handler.post { onOneShotResult(kind, heard) }
             }
@@ -385,13 +388,14 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
                 JarvisSession.setState(JarvisState.THINKING)
             }
             override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
+            override fun onBeginningOfSpeech() { JarvisSession.live("…") }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onPartialResults(partialResults: Bundle?) {
-                // Act straight away on a clear, simple command instead of waiting for silence.
-                if (kind != Listen.COMMANDS || standby) return
                 val heard = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                 val first = heard.firstOrNull()?.takeIf { it.isNotBlank() } ?: return
+                JarvisSession.live(first)
+                // Act straight away on a clear, simple command instead of waiting for silence.
+                if (kind != Listen.COMMANDS || standby) return
                 if (CommandParser.isQuickCommand(first)) {
                     cancelOneShot()
                     handler.post { onOneShotResult(kind, listOf(first)) }

@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var headline: TextView
     private lateinit var lastReply: TextView
     private lateinit var wave: WaveView
+    private lateinit var liveText: TextView
     private lateinit var bigButton: View
     private lateinit var bigText: TextView
     private lateinit var bigIcon: ImageView
@@ -80,6 +81,8 @@ class MainActivity : Activity() {
         headline = findViewById(R.id.headline)
         lastReply = findViewById(R.id.lastReply)
         wave = findViewById(R.id.wave)
+        liveText = findViewById(R.id.liveText)
+        findViewById<TextView>(R.id.versionText).text = "v" + packageManager.getPackageInfo(packageName, 0).versionName
         bigButton = findViewById(R.id.bigButton)
         bigText = findViewById(R.id.bigText)
         bigIcon = findViewById(R.id.bigIcon)
@@ -257,6 +260,8 @@ class MainActivity : Activity() {
             lastReply.removeCallbacks(clearHint)
             lastReply.postDelayed(clearHint, 5100)
         }
+        val words = JarvisSession.liveText
+        liveText.text = if (words.isBlank() || state == JarvisState.OFF) "" else "“$words”"
         renderChat(state)
     }
 

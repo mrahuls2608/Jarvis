@@ -74,6 +74,16 @@ object JarvisSession {
 
     fun level(v: Float) = onMain { onLevel?.invoke(v) }
 
+    /** Your words as Jarvis hears them, live (shown under the wave; never saved). */
+    @Volatile var liveText: String = ""
+        private set
+
+    fun live(text: String) {
+        if (text == liveText) return
+        liveText = text
+        onMain { onChange?.invoke() }
+    }
+
     /** A short note shown under the face for a few seconds (not saved, not in the chat). */
     @Volatile var hintText: String? = null
         private set

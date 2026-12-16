@@ -25,6 +25,8 @@ class CommandListener(
     private val onProblem: (String) -> Unit = {},
     /** Speech was heard but it wasn't a command (shown briefly on screen). */
     private val onNotACommand: () -> Unit = {},
+    /** Words heard so far (shown live on screen). */
+    private val onPartial: (String) -> Unit = {},
 ) {
     private var service: SpeechService? = null
     private var recognizer: Recognizer? = null
@@ -96,6 +98,7 @@ class CommandListener(
         override fun onPartialResult(hypothesis: String?) {
             val partial = hypothesis?.let { runCatching { JSONObject(it).optString("partial") }.getOrNull() }.orEmpty()
             onLevel(partial.replace("[unk]", "").isNotBlank())
+            partial.replace("[unk]", "").trim().takeIf { it.isNotEmpty() && !paused }?.let(onPartial)
         }
 
         override fun onResult(hypothesis: String?) {
