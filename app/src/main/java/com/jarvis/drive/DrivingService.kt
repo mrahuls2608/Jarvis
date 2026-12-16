@@ -39,6 +39,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     private lateinit var audio: AudioManager
     private val assistant get() = JarvisSession.assistant(this)
     private lateinit var commands: CommandListener
+    private lateinit var bluetooth: BluetoothMic
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var oneShot: SpeechRecognizer? = null
@@ -74,6 +75,8 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
                 maybeGreet()
             })
         tts = TextToSpeech(this, this)
+        bluetooth = BluetoothMic(audio)
+        if (JarvisSession.useBluetoothMic(this)) bluetooth.connect()
         handler.postDelayed(watchdog, 2000)
     }
 
@@ -99,6 +102,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         tts?.shutdown()
         tts = null
         releaseFocus()
+        bluetooth.disconnect()
         afterSpeech.clear()
         JarvisSession.level(0f)
         JarvisSession.recording = true
@@ -416,6 +420,13 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             }
             if (!call && wasInCall && mode == Mode.IN_CALL) listenForCommands()
             wasInCall = call
+            // Bluetooth mic: follow the setting, pick up a car/earphones that connect later,
+            // and take the mic back after a phone call. Restart listening on the new mic.
+            if (!call) {
+                val changed = if (JarvisSession.useBluetoothMic(this@DrivingService)) bluetooth.connect()
+                    else { val was = bluetooth.active; bluetooth.disconnect(); was }
+                if (changed && mode == Mode.COMMANDS) commands.release()
+            }
             if ((mode == Mode.COMMANDS || mode == Mode.IN_CALL) && modelReady) commands.start()
             handler.postDelayed(this, 2000)
         }

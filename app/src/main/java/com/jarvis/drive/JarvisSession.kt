@@ -31,6 +31,15 @@ object JarvisSession {
     fun wakeWordOnly(context: Context): Boolean =
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("wake_word_only", false)
 
+    /** Listen through a Bluetooth mic when one is connected (setting; on by default). */
+    fun useBluetoothMic(context: Context): Boolean =
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("bluetooth_mic", true)
+
+    fun setUseBluetoothMic(context: Context, on: Boolean) {
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("bluetooth_mic", on).apply()
+        onChange?.invoke()
+    }
+
     fun setWakeWordOnly(context: Context, on: Boolean) {
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("wake_word_only", on).apply()
         onChange?.invoke()

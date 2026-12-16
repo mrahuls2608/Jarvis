@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     private lateinit var statusText: TextView
     private lateinit var statusDot: View
     private lateinit var wakeSwitch: Switch
+    private lateinit var btSwitch: Switch
     private lateinit var wakeHint: TextView
     private lateinit var setupCard: View
     private lateinit var permissionsButton: View
@@ -81,6 +82,7 @@ class MainActivity : Activity() {
         statusText = findViewById(R.id.statusText)
         statusDot = findViewById(R.id.statusDot)
         wakeSwitch = findViewById(R.id.wakeSwitch)
+        btSwitch = findViewById(R.id.btSwitch)
         wakeHint = findViewById(R.id.wakeHint)
         setupCard = findViewById(R.id.setupCard)
         permissionsButton = findViewById(R.id.permissionsButton)
@@ -117,6 +119,8 @@ class MainActivity : Activity() {
             JarvisSession.setWakeWordOnly(this, on)
             updateWakeHint()
         }
+        btSwitch.isChecked = JarvisSession.useBluetoothMic(this)
+        btSwitch.setOnCheckedChangeListener { _, on -> JarvisSession.setUseBluetoothMic(this, on) }
         permissionsButton.setOnClickListener { requestPermissions(runtimePermissions, REQ_PERMISSIONS) }
         notificationButton.setOnClickListener {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
