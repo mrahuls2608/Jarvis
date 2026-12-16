@@ -101,7 +101,7 @@ class AndroidMedia(private val context: Context) : Media {
     private val audio = context.getSystemService(AudioManager::class.java)
 
     /** Needs notification access; without it we fall back to media buttons. */
-    private fun controller(): MediaController? = try {
+    private fun controller(): MediaController? = if (!BuildConfig.NOTIFICATION_ACCESS) null else try {
         val msm = context.getSystemService(MediaSessionManager::class.java)
         val sessions = msm.getActiveSessions(ComponentName(context, JarvisNotificationListener::class.java))
         sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: sessions.firstOrNull()
@@ -154,6 +154,7 @@ class AndroidMedia(private val context: Context) : Media {
 
 /** Reads the turn Google Maps is showing in its notification. */
 class AndroidNavigation(private val context: Context) : Navigation {
-    override fun canReadNavigation() = JarvisNotificationListener.isEnabled(context)
+    override fun supported() = BuildConfig.NOTIFICATION_ACCESS
+    override fun canReadNavigation() = supported() && JarvisNotificationListener.isEnabled(context)
     override fun nextTurn(): String? = JarvisNotificationListener.currentDirections
 }

@@ -440,7 +440,8 @@ class MainActivity : Activity() {
 
     private fun refreshSetup() {
         permissionsButton.visibility = if (missingPermissions().isEmpty()) View.GONE else View.VISIBLE
-        notificationButton.visibility = if (JarvisNotificationListener.isEnabled(this)) View.GONE else View.VISIBLE
+        notificationButton.visibility =
+            if (!BuildConfig.NOTIFICATION_ACCESS || JarvisNotificationListener.isEnabled(this)) View.GONE else View.VISIBLE
         batteryButton.visibility =
             if (getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) View.GONE
             else View.VISIBLE

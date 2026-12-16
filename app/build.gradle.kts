@@ -13,8 +13,8 @@ android {
         applicationId = "com.jarvis.drive"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "3.4"
+        versionCode = 9
+        versionName = "3.5"
     }
 
     // A permanent key (stored as a GitHub secret) lets new versions install over old ones.
@@ -35,16 +35,27 @@ android {
         }
     }
 
-    // full: offline voice engine built in (about 54 MB).
-    // lite: uses the phone's own speech recogniser; small, and a separate app
-    //       (com.jarvis.drive.lite), so nothing already installed can block it.
-    flavorDimensions += "voice"
+    // full:  everything, including notification access (music info + Google Maps turns).
+    // basic: no notification access, so Play Protect's sideloading block doesn't stop it.
+    //        A separate app (com.jarvis.drive.basic). Music is controlled with media keys.
+    buildFeatures { buildConfig = true }
+    flavorDimensions += "access"
     productFlavors {
-        create("full") { dimension = "voice" }
-        create("lite") {
-            dimension = "voice"
-            applicationIdSuffix = ".lite"
-            versionNameSuffix = "-lite"
+        create("full") {
+            dimension = "access"
+            buildConfigField("boolean", "NOTIFICATION_ACCESS", "true")
+        }
+        create("basic") {
+            dimension = "access"
+            applicationIdSuffix = ".basic"
+            versionNameSuffix = "-basic"
+            buildConfigField("boolean", "NOTIFICATION_ACCESS", "false")
+        }
+    }
+    sourceSets {
+        getByName("basic") {
+            java.srcDir("src/full/java")
+            assets.srcDir("src/full/assets")
         }
     }
 
@@ -87,8 +98,8 @@ kotlin {
 
 dependencies {
     // Offline speech recognition for the always-on command listener.
-    "fullImplementation"("net.java.dev.jna:jna:5.13.0@aar")
-    "fullImplementation"("com.alphacephei:vosk-android:0.3.47@aar")
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
+    implementation("com.alphacephei:vosk-android:0.3.47@aar")
     testImplementation("junit:junit:4.13.2")
 }
 

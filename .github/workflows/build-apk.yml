@@ -64,11 +64,11 @@ jobs:
 
       - name: Build APKs
         run: |
-          ./gradlew --no-daemon assembleFullRelease assembleLiteRelease
+          ./gradlew --no-daemon assembleFullRelease assembleBasicRelease
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           # Line every file up on the boundaries Android expects, then sign with ALL
           # signature formats (vivo and some other phones refuse APKs without v1).
-          for v in full:Jarvis lite:Jarvis-Lite; do
+          for v in full:Jarvis basic:Jarvis-Basic; do
             f=${v%%:*}; out=${v##*:}
             $BT/zipalign -f -P 16 4 app/build/outputs/apk/$f/release/app-$f-release.apk aligned-$f.apk
             $BT/apksigner sign --ks "$JARVIS_KEYSTORE" --ks-pass env:JARVIS_KEYSTORE_PASSWORD \
@@ -80,12 +80,16 @@ jobs:
       - name: Check APKs
         run: |
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
-          for a in Jarvis.apk Jarvis-Lite.apk; do
+          for a in Jarvis.apk Jarvis-Basic.apk; do
             echo "== $a ($(du -h $a | cut -f1))"
             $BT/aapt2 dump badging $a | grep -E "package:|SdkVersion" || true
             $BT/apksigner verify --verbose --min-sdk-version 21 $a | head -5
             $BT/zipalign -c -P 16 4 $a && echo "Alignment OK"
           done
+          # Basic must not ask for notification access (that is what Play Protect blocks).
+          if $BT/aapt2 dump xmltree --file AndroidManifest.xml Jarvis-Basic.apk | grep -q BIND_NOTIFICATION_LISTENER; then
+            echo "Basic still asks for notification access"; exit 1
+          else echo "Basic: no notification access - OK"; fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -94,11 +98,11 @@ jobs:
           path: Jarvis.apk
           retention-days: 30
 
-      - name: Upload Lite APK
+      - name: Upload Basic APK
         uses: actions/upload-artifact@v4
         with:
-          name: Jarvis-Lite-apk
-          path: Jarvis-Lite.apk
+          name: Jarvis-Basic-apk
+          path: Jarvis-Basic.apk
           retention-days: 30
 
   # Installs the exact Jarvis.apk on a fresh Android 13 emulator, the way a phone would.
@@ -123,7 +127,7 @@ jobs:
           arch: x86_64
           script: |
             adb push Jarvis.apk /data/local/tmp/Jarvis.apk
-            adb push Jarvis-Lite.apk /data/local/tmp/Jarvis-Lite.apk
+            adb push Jarvis-Basic.apk /data/local/tmp/Jarvis-Basic.apk
             adb shell pm install /data/local/tmp/Jarvis.apk | tee result.txt
-            adb shell pm install /data/local/tmp/Jarvis-Lite.apk | tee -a result.txt
+            adb shell pm install /data/local/tmp/Jarvis-Basic.apk | tee -a result.txt
             test "$(grep -c Success result.txt)" = 2

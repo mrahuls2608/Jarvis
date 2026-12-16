@@ -27,6 +27,8 @@ interface Media {
 }
 
 interface Navigation {
+    /** False in the version without notification access. */
+    fun supported(): Boolean = true
     fun canReadNavigation(): Boolean
     fun nextTurn(): String?
 }
@@ -166,7 +168,7 @@ class Assistant(
         Command.VolumeDown -> {
             media.volumeDown(); Reply(if (media.inCall()) "Call volume down." else "Volume down.")
         }
-        Command.NowPlaying -> Reply(media.nowPlaying()?.let { "This is $it." } ?: "I can't see what's playing right now.")
+        Command.NowPlaying -> Reply(media.nowPlaying()?.let { "This is $it." } ?: "I can't see what's playing.")
         Command.Time -> Reply("It's ${SimpleDateFormat("h:mm a", Locale.ENGLISH).format(now())}.")
         Command.Date -> Reply("Today is ${SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH).format(now())}.")
         Command.NextTurn -> nextTurn()
@@ -194,6 +196,9 @@ class Assistant(
     }
 
     private fun nextTurn(): Reply {
+        if (!navigation.supported()) {
+            return Reply("This version of Jarvis can't read Google Maps directions.")
+        }
         if (!navigation.canReadNavigation()) {
             return Reply("To read directions, open Jarvis and turn on notification access.")
         }

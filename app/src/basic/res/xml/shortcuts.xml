@@ -9,6 +9,6 @@
         <intent
             android:action="com.jarvis.drive.START_DRIVING"
             android:targetClass="com.jarvis.drive.MainActivity"
-            android:targetPackage="com.jarvis.drive.lite" />
+            android:targetPackage="com.jarvis.drive.basic" />
     </shortcut>
 </shortcuts>
