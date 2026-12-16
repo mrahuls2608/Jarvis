@@ -26,23 +26,41 @@ jobs:
       - name: Run tests
         run: ./gradlew --no-daemon testDebugUnitTest
 
+      # Keep one signing key across builds (stored in this repo's private Actions cache),
+      # so new versions install over the old one without uninstalling.
+      - name: Restore signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.jarvis-key
+          key: jarvis-signing-key-v1
+
       - name: Load signing key
         env:
           KEYSTORE_B64: ${{ secrets.JARVIS_KEYSTORE_B64 }}
           KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
         run: |
+          K="$HOME/.jarvis-key"
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/jarvis.jks"
+            echo "JARVIS_KEYSTORE=$RUNNER_TEMP/jarvis.jks" >> "$GITHUB_ENV"
             echo "JARVIS_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
-          else
-            echo "No signing key secret: making a one-off key for this build."
-            PW=$(openssl rand -hex 16)
-            echo "::add-mask::$PW"
-            keytool -genkeypair -keystore "$RUNNER_TEMP/jarvis.jks" -storetype PKCS12 -alias jarvis \
-              -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PW" -keypass "$PW" -dname "CN=Jarvis"
-            echo "JARVIS_KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+            exit 0
           fi
-          echo "JARVIS_KEYSTORE=$RUNNER_TEMP/jarvis.jks" >> "$GITHUB_ENV"
+          if [ ! -f "$K/jarvis.jks" ]; then
+            echo "No saved key yet: making Jarvis's signing key (kept for future builds)."
+            mkdir -p "$K"
+            PW=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore "$K/jarvis.jks" -storetype PKCS12 -alias jarvis \
+              -keyalg RSA -keysize 2048 -validity 10000 -storepass "$PW" -keypass "$PW" -dname "CN=Jarvis"
+            echo "$PW" > "$K/password"
+          else
+            echo "Using the saved signing key."
+          fi
+          PW=$(cat "$K/password")
+          echo "::add-mask::$PW"
+          echo "JARVIS_KEYSTORE=$K/jarvis.jks" >> "$GITHUB_ENV"
+          echo "JARVIS_KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+          keytool -list -v -keystore "$K/jarvis.jks" -storepass "$PW" | grep -m1 "SHA256:" || true
 
       - name: Build APK
         run: |
