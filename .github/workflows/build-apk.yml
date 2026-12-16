@@ -41,7 +41,13 @@ jobs:
       - name: Build APK
         run: |
           ./gradlew --no-daemon assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk Jarvis.apk
+          # Re-sign with ALL signature formats. Gradle drops the old v1 format for
+          # Android 7+ apps, but vivo (and some other) phones refuse APKs without it.
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/apksigner sign --ks "$JARVIS_KEYSTORE" --ks-pass env:JARVIS_KEYSTORE_PASSWORD \
+            --ks-key-alias jarvis --key-pass env:JARVIS_KEYSTORE_PASSWORD \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+            --out Jarvis.apk app/build/outputs/apk/release/app-release.apk
 
       - name: Check APK
         run: |
