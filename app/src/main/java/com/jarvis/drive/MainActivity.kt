@@ -92,6 +92,8 @@ class MainActivity : Activity() {
 
         bigButton.setOnClickListener { toggleDrivingMode() }
         face.setOnClickListener { toggleDrivingMode() }
+        face.defaultFocusHighlightEnabled = false
+        face.isFocusable = false
         findViewById<View>(R.id.sendButton).setOnClickListener { send() }
         input.setOnEditorActionListener { _, actionId, event ->
             when {

@@ -1,21 +1,23 @@
 # Jarvis – voice driving mode for Android
 
-Tap the **mic** (or the glowing orb) before you drive — or long-press the Jarvis icon → **Start driving** — then just talk. Everything you say and Jarvis's replies show up as a chat (kept in memory only; cleared when the app closes). When parked you can also type commands or tap the quick-action cards and chips. Jarvis keeps listening, even with the screen off, and does what you say.
+Tap the big **START** button (or the cloud face) before you drive — or long-press the Jarvis icon → **Start driving** — then just talk. Jarvis answers **out loud** every time, so you never need to read the screen. It keeps listening with the screen off.
 
 | Say | Jarvis does |
 |---|---|
 | "next song" / "skip" / "previous song" | Changes the song in whatever app is playing (Spotify, YouTube Music, ...) |
-| "pause" / "play" / "volume up" / "volume down" | Controls the music |
+| "pause" / "play" / "volume up" / "volume down" | Controls the music (during a call, volume changes the call volume) |
 | "what song is this" | Reads out the song and artist |
-| "call Mom" | Asks "SIM 1 or SIM 2?" — say **"SIM 1"** or **"SIM 2"** and it calls |
-| "call Mom on SIM 2" | Calls straight away from SIM 2 |
+| "call" … then the name | Asks "Who should I call?", then "SIM 1 or SIM 2?" — say **"SIM 1"** or **"SIM 2"** and it calls |
+| "Jarvis" … then anything | Jarvis says "Yes?" and listens to a full sentence, e.g. "call Amma on SIM 2" |
 | "cancel" | Cancels a call it's waiting to make |
 | "what's the time" / "what's the date" | Says it |
 | "when is the next turn" | Reads the next instruction from Google Maps (Maps must be navigating) |
+| **"stop"** | Jarvis goes quiet and **forgets the conversation**. While stopped it reacts only to "start" and remembers nothing |
+| **"start"** | Jarvis wakes up and starts remembering the conversation again (in memory only) |
 | "help" | Lists what you can say |
-| "stop driving mode" | Turns Jarvis off |
+| "stop driving mode" / "goodbye" | Turns Jarvis off completely |
 
-You can start with "Jarvis…" or not — both work. Anything that isn't a command (talking to passengers, the radio) is ignored.
+"Call Amma" calls exactly Amma — it only asks "which one?" when two contacts match equally well. Anything that isn't a command (talking to passengers, the radio) is ignored. Turn on **Only when I say "Jarvis"** if you want it to react only when you start with "Jarvis".
 
 ## Get the app on your phone
 
@@ -33,15 +35,15 @@ You can start with "Jarvis…" or not — both work. Anything that isn't a comma
 ## Privacy
 
 - Jarvis has **no internet permission**, so the app itself cannot send anything anywhere.
-- Nothing is saved: no history, no recordings, no files. The last few lines on screen live in memory only and disappear when the app closes.
+- Nothing is saved: no history, no recordings, no files. The conversation lives in memory only, is wiped when you say "stop" or close the app, and is not kept at all while stopped. The only thing saved is the on/off position of the "Only when I say Jarvis" switch.
 - Contacts are looked up only at the moment you say "call …".
 - From Google Maps it reads only the current direction, and forgets it when navigation ends.
-- Speech-to-text is done by your phone's built-in recogniser (usually the Google app). Jarvis asks it to work offline; for best privacy, download your language for offline speech in *Settings → Google → Voice → Offline speech recognition*.
+- Commands are recognised fully offline by a speech model built into the app. Names after "call" / "Jarvis" use your phone's built-in recogniser (usually the Google app), asked to work offline; for best privacy, download your language in *Settings → Google → Voice → Offline speech recognition*.
 
 ## Known limits
 
-- It listens all the time while driving mode is on, so the phone may beep each time it restarts listening (depends on the phone).
-- Listening pauses during a phone call and resumes when the call ends.
+- Names can't be said in one go with "call" — say "call", then the name, or "Jarvis", then the full sentence.
+- Android may mute the mic for other apps during a call, so "volume up" by voice may not work mid-call; calls start at full volume anyway.
 - "Next turn" depends on what Google Maps shows in its notification; wording varies by Maps version.
 
 ## Build it yourself
