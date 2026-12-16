@@ -1,6 +1,6 @@
 # Jarvis – voice driving mode for Android
 
-Tap **START** once before you drive (or long-press the Jarvis icon → **Start driving**), then just talk. Jarvis keeps listening, even with the screen off, and does what you say.
+Tap the **mic** (or the glowing orb) before you drive — or long-press the Jarvis icon → **Start driving** — then just talk. Everything you say and Jarvis's replies show up as a chat (kept in memory only; cleared when the app closes). When parked you can also type commands or tap the quick-action cards and chips. Jarvis keeps listening, even with the screen off, and does what you say.
 
 | Say | Jarvis does |
 |---|---|

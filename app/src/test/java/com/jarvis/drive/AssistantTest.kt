@@ -158,7 +158,7 @@ class AssistantTest {
     }
 
     @Test fun unknownContact() {
-        assertEquals("I couldn't find bob in your contacts.", say("call bob")!!.speech)
+        assertEquals("I couldn't find Bob in your contacts.", say("call bob")!!.speech)
     }
 
     @Test fun simWithoutPendingCallIsIgnored() {

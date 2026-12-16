@@ -105,7 +105,10 @@ class Assistant(
             Contact(digits.chunked(1).joinToString(" "), digits)
         } else {
             val matches = phone.findContacts(cmd.target)
-            if (matches.isEmpty()) return Reply("I couldn't find ${cmd.target} in your contacts.")
+            if (matches.isEmpty()) {
+                val name = cmd.target.split(" ").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+                return Reply("I couldn't find $name in your contacts.")
+            }
             val names = matches.map { it.name }.distinct()
             val exact = matches.firstOrNull { it.name.equals(cmd.target, ignoreCase = true) }
             if (exact == null && names.size > 1) {
