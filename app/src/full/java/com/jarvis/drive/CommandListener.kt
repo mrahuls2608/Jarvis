@@ -65,7 +65,7 @@ class CommandListener(
         val base = org.json.JSONArray(context.resources.openRawResource(R.raw.grammar).bufferedReader().readText())
         // Add your own wake word, so the offline listener can hear it too.
         val wake = CommandParser.wakeWord
-        if (wake != "jarvis") { base.put(wake); base.put("hey $wake") }
+        if (wake != "jarvis") { base.put(wake); base.put("hey $wake"); base.put("$wake wake up") }
         recognizer = Recognizer(m, SAMPLE_RATE, base.toString()).apply { setWords(true) }
     }
 
@@ -168,11 +168,11 @@ class CommandListener(
                     } else {
                         val json = rec.partialResult
                         listener.onPartialResult(json)
-                        // Words unchanged for 0.3 s and a clear command: act now, don't wait for silence.
+                        // Words unchanged for 0.8 s and a clear command: act now, don't wait for silence.
                         val words = runCatching { JSONObject(json).optString("partial") }.getOrDefault("")
                             .replace("[unk]", "").trim().replace(Regex("\\s+"), " ")
                         if (words.isNotEmpty() && words == lastPartial) stableFor++ else { stableFor = 0; lastPartial = words }
-                        if (stableFor >= 3 && CommandParser.canActEarly(words)) {
+                        if (stableFor >= 8 && CommandParser.canActEarly(words)) {
                             stableFor = 0; lastPartial = ""
                             rec.reset()
                             onCommand(words)

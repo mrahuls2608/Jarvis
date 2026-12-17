@@ -39,6 +39,16 @@ object CommandParser {
         .replace(Regex("[^a-z0-9' ]"), " ").replace(Regex("\\s+"), " ").trim()
 
     /** True if the sentence starts with the wake word (or "Jarvis"). */
+    /** While asleep: does this wake Jarvis? "start", "wake up", or the wake word anywhere in a short sentence. */
+    fun wakesUp(raw: String): Boolean {
+        val t = normalizeWake(raw)
+        if (t.isEmpty()) return false
+        val words = t.split(" ")
+        if (Regex("\\b(?:wake ?up|wakeup|start|resume)\\b").containsMatchIn(t) && words.size <= 8) return true
+        val names = listOf(wakeWord, "jarvis").distinct()
+        return names.any { n -> Regex("(?:^| )" + Regex.escape(n) + "(?: |$)").containsMatchIn(t) }
+    }
+
     fun isAddressed(raw: String): Boolean {
         val t = normalizeWake(raw)
         return listOf(wakeWord, "jarvis", "hey jarvis", "ok jarvis", "hey $wakeWord", "ok $wakeWord")
@@ -150,7 +160,7 @@ object CommandParser {
      * Commands Jarvis may act on as soon as the words are clear (stable for a moment),
      * without waiting for you to go silent. Not names, and nothing that stops or renames Jarvis.
      */
-    fun canActEarly(raw: String): Boolean = when (val c = parseExact(raw)) {
+    fun canActEarly(raw: String): Boolean = normalize(raw).split(" ").size >= 2 && when (val c = parseExact(raw)) {
         null, is Command.Call, Command.AskWhoToCall, Command.Wake, is Command.SetWakeWord,
         Command.Standby, Command.Resume, Command.StopDrivingMode, Command.Help -> false
         else -> true
@@ -180,7 +190,12 @@ object CommandParser {
 
         // Stop / start Jarvis itself (check before "stop music").
         if (s in setOf("stop", "stop listening", "stop jarvis", "be quiet", "go to sleep", "sleep", "quiet")) return Command.Standby
-        if (s in setOf("start", "start listening", "start jarvis", "wake up", "start again", "come back")) return Command.Resume
+        if (s.matches(Regex("(?:(?:you can |please |now )?(?:go to |go )?sleep|take a (?:nap|break)|stop listening|be quiet|keep quiet)(?: .*)?")) &&
+            !s.matches(Regex(".*\\b(?:music|song|songs)\\b.*"))
+        ) return Command.Standby
+        if (s in setOf("start", "start listening", "start jarvis", "wake up", "wakeup", "wake", "start again", "come back",
+                "get up", "wake up jarvis", "jarvis wake up", "jarvis wakeup", "are you there", "you there")
+        ) return Command.Resume
         if (s.matches(Regex("(?:stop|exit|end|close|quit|turn off|switch off|disable) (?:the )?(?:driving mode|drive mode|assistant)")) ||
             s in setOf("goodbye", "bye", "bye bye", "driving mode off")
         ) return Command.StopDrivingMode
@@ -226,6 +241,17 @@ object CommandParser {
 
         if (s.matches(Regex("(?:quieter|softer|decrease|reduce|lower|volume (?:down|decrease|reduce|low|lower)|(?:decrease|reduce|lower) (?:the )?(?:volume|sound)|turn (?:it |the volume |the sound )?down|sound down|less volume|too loud|call volume down)(?: a bit| a little| please)?"))
         ) return Command.VolumeDown
+
+        run {
+            val w = s.split(" ")
+            if (w.size <= 7 && w.any { it in setOf("volume", "sound", "audio", "loud", "louder", "quieter", "softer") }) {
+                val up = setOf("up", "increase", "increased", "raise", "high", "higher", "more", "louder", "full", "max", "maximum", "boost", "plus")
+                val down = setOf("down", "decrease", "decreased", "reduce", "reduced", "lower", "low", "less", "quieter", "softer", "minimum", "min", "minus")
+                val u = w.count { it in up }; val d = w.count { it in down }
+                if (u > d) return Command.VolumeUp
+                if (d > u) return Command.VolumeDown
+            }
+        }
 
         if (s.matches(Regex("(?:what|which|whats|what's)(?: is)? (?:song|this song|the song|playing|is playing|song is (?:this|playing)|this)(?: song)?|(?:what|which) song is (?:this|playing)|now playing|who is singing|whats playing|what's playing|song name|which song|what's this song|whats this song"))
         ) return Command.NowPlaying

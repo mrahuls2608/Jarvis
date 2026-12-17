@@ -210,7 +210,7 @@ class Assistant(
         Command.Wake -> Reply("Yes?", listen = Listen.ANYTHING)
         Command.Standby -> {
             pending = null; choice = null
-            Reply("Okay, I've stopped. Say start when you need me.", standby = true)
+            Reply("Okay, going to sleep. Say ${CommandParser.wakeWord.replaceFirstChar { it.uppercase() }} wake up when you need me.", standby = true)
         }
         Command.Resume -> Reply("I'm back. Listening.", standby = false)
         Command.AskWhoToCall -> Reply("Who should I call?", listen = Listen.NAME)

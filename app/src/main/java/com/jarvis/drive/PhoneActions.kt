@@ -131,18 +131,40 @@ class AndroidMedia(private val context: Context) : Media {
         controller()?.transportControls?.play() ?: pressKey(KeyEvent.KEYCODE_MEDIA_PLAY)
     }
 
-    override fun inCall() = audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION
+    override fun inCall() = audio.mode == AudioManager.MODE_IN_CALL
 
-    /** During a call this changes the call volume, otherwise the music volume. */
-    private fun stream() = if (inCall()) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
-
-    override fun volumeUp() = repeat(2) {
-        audio.adjustStreamVolume(stream(), AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+    /**
+     * During a real phone call this changes the call volume; otherwise the music volume.
+     * (Hands-free Bluetooth mic mode also counts as "communication", so music changes too then.)
+     */
+    private fun streams(): List<Int> = when (audio.mode) {
+        AudioManager.MODE_IN_CALL -> listOf(AudioManager.STREAM_VOICE_CALL)
+        AudioManager.MODE_IN_COMMUNICATION -> listOf(AudioManager.STREAM_MUSIC, AudioManager.STREAM_VOICE_CALL)
+        else -> listOf(AudioManager.STREAM_MUSIC)
     }
 
-    override fun volumeDown() = repeat(2) {
-        audio.adjustStreamVolume(stream(), AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+    /** Moves the volume by about 2 steps (about a tenth of the range), and shows the volume bar. */
+    private fun step(up: Boolean) {
+        for (st in streams()) {
+            val max = audio.getStreamMaxVolume(st).coerceAtLeast(1)
+            val cur = audio.getStreamVolume(st)
+            val by = (max / 8).coerceAtLeast(1)
+            val target = (if (up) cur + by else cur - by).coerceIn(0, max)
+            try {
+                audio.setStreamVolume(st, target, AudioManager.FLAG_SHOW_UI)
+            } catch (e: SecurityException) { /* Do Not Disturb can refuse it */ }
+            if (audio.getStreamVolume(st) == cur && target != cur) {
+                // Some phones ignore setStreamVolume; nudge it instead.
+                repeat(by) {
+                    audio.adjustStreamVolume(st, if (up) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+                }
+            }
+        }
     }
+
+    override fun volumeUp() = step(true)
+
+    override fun volumeDown() = step(false)
 
     override fun nowPlaying(): String? {
         val meta = controller()?.metadata ?: return null

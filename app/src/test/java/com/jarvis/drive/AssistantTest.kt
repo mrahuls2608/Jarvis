@@ -357,4 +357,38 @@ class AssistantTest {
     @Test fun stop() {
         assertTrue(say("stop driving mode")!!.stopDrivingMode)
     }
+
+    @Test fun volumeLoosely() {
+        for (t in listOf("turn up the volume", "volume up please", "increase the volume", "please increase volume",
+                "make the sound louder", "volume plus", "volume high")) {
+            assertEquals(t, Command.VolumeUp, CommandParser.parse(t))
+        }
+        for (t in listOf("turn down the volume", "reduce the volume", "volume down", "lower volume please",
+                "make the sound lower", "decrease the sound", "volume low")) {
+            assertEquals(t, Command.VolumeDown, CommandParser.parse(t))
+        }
+    }
+
+    @Test fun sleepAndWake() {
+        CommandParser.wakeWord = "jarvis"
+        assertEquals(Command.Standby, CommandParser.parse("sleep until I say jarvis wake up"))
+        assertEquals(Command.Standby, CommandParser.parse("go to sleep"))
+        assertEquals(Command.Standby, CommandParser.parse("jarvis sleep"))
+        assertTrue(CommandParser.wakesUp("Jarvis wakeup"))
+        assertTrue(CommandParser.wakesUp("Jarvis, wake up."))
+        assertTrue(CommandParser.wakesUp("hey jarvis"))
+        assertTrue(CommandParser.wakesUp("wake up"))
+        assertFalse(CommandParser.wakesUp("so anyway I told him"))
+        CommandParser.wakeWord = "daddy's home"
+        assertTrue(CommandParser.wakesUp("daddy's home"))
+        assertTrue(CommandParser.wakesUp("okay daddy's home wake up"))
+        assertTrue(CommandParser.wakesUp("jarvis wake up"))
+        CommandParser.wakeWord = "jarvis"
+    }
+
+    @Test fun doesNotCutYouOff() {
+        assertFalse(CommandParser.canActEarly("play"))
+        assertFalse(CommandParser.canActEarly("increase"))
+        assertTrue(CommandParser.canActEarly("next song"))
+    }
 }

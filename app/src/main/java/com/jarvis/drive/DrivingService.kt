@@ -325,7 +325,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         mode = Mode.COMMANDS
         JarvisSession.setState(if (standby) JarvisState.STANDBY else JarvisState.LISTENING)
         updateNotification(when {
-            standby -> "Stopped. Say “start” to wake Jarvis"
+            standby -> "Sleeping. Say “${JarvisSession.wakeWord(this).replaceFirstChar { it.uppercase() }} wake up” to wake me"
             assistant.isWaitingForSim -> "Waiting for SIM 1 or SIM 2"
             else -> "Listening"
         })
@@ -335,7 +335,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     /** While asleep: "start", "wake up", or your own wake word wakes Jarvis. */
     private fun wakesUp(text: String): Boolean {
         val c = CommandParser.parse(text)
-        return c == Command.Resume || c == Command.Wake || CommandParser.isAddressed(text)
+        return c == Command.Resume || c == Command.Wake || CommandParser.wakesUp(text)
     }
 
     /** Heard by the offline listener. */
@@ -436,19 +436,14 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
                 val heard = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                 val first = heard.firstOrNull()?.takeIf { it.isNotBlank() } ?: return
                 JarvisSession.live(first)
-                // Act as soon as the words are clear: a quick command at once, other simple
-                // commands once the same words come twice in a row (you've paused).
+                // Act early only when the words have stayed the same for a moment (you've
+                // finished), so a pause mid-sentence doesn't cut you off.
                 if (kind != Listen.COMMANDS || standby) return
-                val stable = first.equals(lastPartial, ignoreCase = true)
                 lastPartial = first
-                if (stable && CommandParser.canActEarly(first) && assistant.understand(listOf(first)) != null) {
-                    cancelOneShot()
-                    handler.post { onOneShotResult(kind, listOf(first)) }
-                    return
-                }
-                if (CommandParser.isQuickCommand(first)) {
-                    cancelOneShot()
-                    handler.post { onOneShotResult(kind, listOf(first)) }
+                handler.removeCallbacks(earlyAct)
+                if (CommandParser.canActEarly(first) && assistant.understand(listOf(first)) != null) {
+                    earlyWords = first
+                    handler.postDelayed(earlyAct, 900)
                 }
             }
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -462,8 +457,9 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-IN")
             putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, true)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 700L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
         try {
@@ -514,7 +510,17 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         run(understood.second)
     }
 
+    private var earlyWords = ""
+    private val earlyAct = Runnable {
+        if (oneShot != null && mode == Mode.ONE_SHOT && !standby && earlyWords == lastPartial) {
+            val w = earlyWords
+            cancelOneShot()
+            onOneShotResult(Listen.COMMANDS, listOf(w))
+        }
+    }
+
     private fun cancelOneShot() {
+        handler.removeCallbacks(earlyAct)
         oneShot?.let {
             it.cancel()
             it.destroy()
