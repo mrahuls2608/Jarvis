@@ -46,7 +46,7 @@ object CommandParser {
     }
 
     private val wakeChangeRegex = Regex(
-        "^(?:please )?(?:change|set|update|make|switch)(?: my| the| your)? (?:wake ?up(?: word| call| phrase| name)?|wake word|wake phrase|hot ?word|trigger word|call ?sign|name)(?: to| as| into)?(?: (.+))?$"
+        "^(?:please )?(?:change|set|update|make|switch)(?: my| the| your)? (?:a?wake(?: ?up)?(?: key ?word| word| call| phrase| name| command)?|key ?word|activation word|hot ?word|trigger word|call ?sign|name)(?: to| as| into)?(?: (.+))?$"
     )
 
     /** Lenient answer to "SIM 1 or SIM 2?": "go with SIM1", "the first one", "sim one please", "2". */
@@ -145,6 +145,16 @@ object CommandParser {
         Command.Standby, Command.Resume, Command.Cancel, Command.StopDrivingMode,
         Command.Wake, Command.AskWhoToCall, Command.Help,
     )
+
+    /**
+     * Commands Jarvis may act on as soon as the words are clear (stable for a moment),
+     * without waiting for you to go silent. Not names, and nothing that stops or renames Jarvis.
+     */
+    fun canActEarly(raw: String): Boolean = when (val c = parseExact(raw)) {
+        null, is Command.Call, Command.AskWhoToCall, Command.Wake, is Command.SetWakeWord,
+        Command.Standby, Command.Resume, Command.StopDrivingMode, Command.Help -> false
+        else -> true
+    }
 
     /** Simple commands Jarvis may act on before you've finished (no names, nothing that stops it). */
     fun isQuickCommand(raw: String): Boolean = when (parseExact(raw)) {

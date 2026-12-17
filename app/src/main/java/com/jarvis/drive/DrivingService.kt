@@ -75,7 +75,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         // The offline listener loads in the background. It's used while music plays (it never
         // pauses your music) or always if you turn it on; otherwise the phone's recogniser.
         commands.prepare(
-            onReady = { modelReady = true; if (wantOffline()) listenForCommands() },
+            onReady = { modelReady = true; builtForWake = CommandParser.wakeWord; if (wantOffline()) listenForCommands() },
             onFailed = {
                 modelFailed = true
                 if (JarvisSession.useOfflineListener(this)) {
@@ -83,7 +83,10 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
                 }
             })
         handler.post { maybeGreet() }
-        tts = TextToSpeech(this, this)
+        // Google's voice engine starts speaking much faster than most phone makers' engines.
+        val google = "com.google.android.tts"
+        val hasGoogle = runCatching { packageManager.getPackageInfo(google, 0) }.isSuccess
+        tts = if (hasGoogle) TextToSpeech(this, this, google) else TextToSpeech(this, this)
         if (JarvisSession.useBluetoothMic(this)) bluetooth.connect()
         handler.postDelayed(watchdog, 2000)
     }
@@ -135,6 +138,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
      */
     private var musicPlaying = false
     private var quietTicks = 0
+    private var builtForWake = CommandParser.wakeWord
     private var idleTicks = 0
     private var musicOffTicks = 0
     private var ttsInitDone = false
@@ -187,7 +191,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             }
             JarvisSession.voiceMissing = false
         }
-        engine.setSpeechRate(1.05f)
+        engine.setSpeechRate(1.15f)
         // Same channel as Google Maps directions: goes to the car speakers and ducks the music.
         engine.setAudioAttributes(speechAttributes)
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -280,8 +284,8 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             return
         }
         when (reply.listen) {
-            Listen.COMMANDS -> handler.postDelayed({ listenForCommands() }, if (reply.afterSpeech != null) 2500 else 300)
-            else -> handler.postDelayed({ listenOnce(reply.listen) }, 150)
+            Listen.COMMANDS -> handler.postDelayed({ listenForCommands() }, if (reply.afterSpeech != null) 2500 else 50)
+            else -> handler.postDelayed({ listenOnce(reply.listen) }, 50)
         }
     }
 
@@ -328,12 +332,18 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         commands.start()
     }
 
+    /** While asleep: "start", "wake up", or your own wake word wakes Jarvis. */
+    private fun wakesUp(text: String): Boolean {
+        val c = CommandParser.parse(text)
+        return c == Command.Resume || c == Command.Wake || CommandParser.isAddressed(text)
+    }
+
     /** Heard by the offline listener. */
     private fun onCommandHeard(text: String) {
         if (mode != Mode.COMMANDS && mode != Mode.IN_CALL) return
         if (standby) {
             // Only "start" counts; everything else is dropped on the spot.
-            if (CommandParser.parse(text) == Command.Resume) run(Command.Resume)
+            if (wakesUp(text)) run(Command.Resume)
             return
         }
         // "Only when I say Jarvis": ignore anything not addressed to Jarvis, except the answer
@@ -350,6 +360,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     }
 
     private var preferOffline = true
+    private var lastPartial = ""
     private val problemsShown = mutableSetOf<String>()
 
     /** Shows a problem once in the chat (not spoken), so it's visible why Jarvis can't hear. */
@@ -382,6 +393,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         updateNotification("Listening…")
         val rec = SpeechRecognizer.createSpeechRecognizer(this)
         oneShot = rec
+        lastPartial = ""
         rec.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle?) {
                 val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
@@ -405,7 +417,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
                     if (offlineMissing) {
                         listenOnce(kind)
                     } else if (kind == Listen.COMMANDS) {
-                        handler.postDelayed({ listenForCommands() }, if (transient) 600 else 300)
+                        handler.postDelayed({ listenForCommands() }, if (transient) 400 else 50)
                     } else {
                         say(Reply("Sorry, I didn't catch that."))
                     }
@@ -424,8 +436,16 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
                 val heard = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                 val first = heard.firstOrNull()?.takeIf { it.isNotBlank() } ?: return
                 JarvisSession.live(first)
-                // Act straight away on a clear, simple command instead of waiting for silence.
+                // Act as soon as the words are clear: a quick command at once, other simple
+                // commands once the same words come twice in a row (you've paused).
                 if (kind != Listen.COMMANDS || standby) return
+                val stable = first.equals(lastPartial, ignoreCase = true)
+                lastPartial = first
+                if (stable && CommandParser.canActEarly(first) && assistant.understand(listOf(first)) != null) {
+                    cancelOneShot()
+                    handler.post { onOneShotResult(kind, listOf(first)) }
+                    return
+                }
                 if (CommandParser.isQuickCommand(first)) {
                     cancelOneShot()
                     handler.post { onOneShotResult(kind, listOf(first)) }
@@ -457,7 +477,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     private fun onOneShotResult(kind: Listen, heard: List<String>) {
         if (stopping) return
         if (standby) {
-            if (heard.any { CommandParser.parse(it) == Command.Resume }) run(Command.Resume) else listenForCommands()
+            if (heard.any { wakesUp(it) }) run(Command.Resume) else listenForCommands()
             return
         }
         if (heard.isEmpty()) {
@@ -504,7 +524,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
 
     /** Typed in the chat while driving mode is on: same as saying it. */
     private fun onTyped(text: String) {
-        if (standby && CommandParser.parse(text) != Command.Resume) {
+        if (standby && !wakesUp(text)) {
             run(Command.Resume)
             return
         }
@@ -570,6 +590,12 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             if (!offlineActive && greeted && !call && oneShot == null && mode != Mode.SPEAKING) {
                 if (++idleTicks >= 2) { idleTicks = 0; listenForCommands() }
             } else idleTicks = 0
+            // Wake word changed: teach the offline listener the new one.
+            if (modelReady && CommandParser.wakeWord != builtForWake) {
+                builtForWake = CommandParser.wakeWord
+                commands.rebuild()
+                if (offlineActive && mode == Mode.COMMANDS) commands.start()
+            }
             if (audio.isMusicActive) { musicPlaying = true; quietTicks = 0 }
             else if (offlineActive && ++quietTicks >= 3) musicPlaying = false
             // Music stopped and you didn't choose offline: go back to the (more accurate) phone recogniser.

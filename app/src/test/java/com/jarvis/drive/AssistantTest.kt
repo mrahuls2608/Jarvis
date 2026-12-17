@@ -128,6 +128,16 @@ class CommandParserTest {
     }
 
     @Test
+    fun earlyAction() {
+        assertTrue(CommandParser.canActEarly("increase the volume"))
+        assertTrue(CommandParser.canActEarly("play music"))
+        assertFalse(CommandParser.canActEarly("call amma"))
+        assertFalse(CommandParser.canActEarly("stop"))
+        assertFalse(CommandParser.canActEarly("change wake word"))
+        assertFalse(CommandParser.canActEarly("hello there"))
+    }
+
+    @Test
     fun customWakeWord() {
         try {
             CommandParser.wakeWord = "Daddy's home"
@@ -147,6 +157,10 @@ class CommandParserTest {
         assertEquals(Command.SetWakeWord("friday"), p("change wake word to Friday"))
         assertEquals(Command.SetWakeWord("daddy's home"), p("Jarvis, change the wake up call to daddy's home"))
         assertEquals(Command.SetWakeWord(null), p("change wake word"))
+        assertEquals(Command.SetWakeWord("friday"), p("change the wake up keyword to Friday"))
+        assertEquals(Command.SetWakeWord("friday"), p("set keyword as friday"))
+        assertEquals(Command.SetWakeWord("xyz"), p("change awake word to xyz"))
+        assertEquals(Command.SetWakeWord(null), p("change the wake up keyword"))
     }
 
     @Test
@@ -206,7 +220,7 @@ class AssistantTest {
     private fun say(vararg heard: String) = jarvis.handle(heard.toList())
 
     @Test fun musicCommandsAnswerOutLoud() {
-        assertEquals("Next song.", say("next song")!!.speech)
+        assertEquals("Next.", say("next song")!!.speech)
         assertEquals("Playing.", say("play music")!!.speech)
         assertEquals("Paused.", say("pause music")!!.speech)
         assertEquals("Volume up.", say("volume up")!!.speech)
@@ -234,7 +248,7 @@ class AssistantTest {
     }
 
     @Test fun usesSecondGuessWhenFirstIsGibberish() {
-        assertEquals("Next song.", say("nest on", "next song")!!.speech)
+        assertEquals("Next.", say("nest on", "next song")!!.speech)
         assertEquals(listOf("next"), media.actions)
     }
 

@@ -69,6 +69,14 @@ class CommandListener(
         recognizer = Recognizer(m, SAMPLE_RATE, base.toString()).apply { setWords(true) }
     }
 
+    /** Reloads the phrase list (after you change your wake word). */
+    fun rebuild() {
+        val m = model ?: return
+        release()
+        recognizer?.close()
+        build(m)
+    }
+
     /** Starts (or restarts) listening to the microphone. */
     fun start() {
         val rec = recognizer ?: return
@@ -111,6 +119,8 @@ class CommandListener(
     private inner class MicLoop(private val rec: Recognizer) : Thread("jarvis-mic") {
         @Volatile var paused = false
         @Volatile private var running = true
+        private var lastPartial = ""
+        private var stableFor = 0
         private var record: AudioRecord? = null
         private var ns: NoiseSuppressor? = null
         private var agc: AutomaticGainControl? = null
@@ -152,7 +162,22 @@ class CommandListener(
                 val rms = if (n > 0) sqrt(sum / n) else 0.0
                 onLevel(((rms - 300) / 3000).toFloat().coerceIn(0f, 1f))
                 try {
-                    if (rec.acceptWaveForm(buf, n)) listener.onResult(rec.result) else listener.onPartialResult(rec.partialResult)
+                    if (rec.acceptWaveForm(buf, n)) {
+                        stableFor = 0; lastPartial = ""
+                        listener.onResult(rec.result)
+                    } else {
+                        val json = rec.partialResult
+                        listener.onPartialResult(json)
+                        // Words unchanged for 0.3 s and a clear command: act now, don't wait for silence.
+                        val words = runCatching { JSONObject(json).optString("partial") }.getOrDefault("")
+                            .replace("[unk]", "").trim().replace(Regex("\\s+"), " ")
+                        if (words.isNotEmpty() && words == lastPartial) stableFor++ else { stableFor = 0; lastPartial = words }
+                        if (stableFor >= 3 && CommandParser.canActEarly(words)) {
+                            stableFor = 0; lastPartial = ""
+                            rec.reset()
+                            onCommand(words)
+                        }
+                    }
                 } catch (e: Exception) {
                 }
             }

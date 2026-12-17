@@ -177,8 +177,8 @@ class Assistant(
     }
 
     fun execute(command: Command): Reply? = when (command) {
-        Command.NextSong -> { media.next(); Reply("Next song.") }
-        Command.PreviousSong -> { media.previous(); Reply("Previous song.") }
+        Command.NextSong -> { media.next(); Reply("Next.") }
+        Command.PreviousSong -> { media.previous(); Reply("Previous.") }
         Command.Pause -> { media.pause(); Reply("Paused.") }
         Command.Play -> { media.play(); Reply("Playing.") }
         Command.VolumeUp -> {
