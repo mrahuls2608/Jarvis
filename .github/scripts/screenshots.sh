@@ -30,6 +30,7 @@ done
 adb shell am start -n $P/.MainActivity -a com.jarvis.drive.START_DRIVING
 sleep 15
 adb exec-out screencap -p > shot3.png
+echo "=== Jarvis debug log"; adb logcat -d -s JarvisDbg:I | tail -40
 
 # Dark mode.
 adb shell cmd uimode night yes

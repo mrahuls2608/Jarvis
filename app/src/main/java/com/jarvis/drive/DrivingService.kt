@@ -105,7 +105,13 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         } else JarvisSession.hint("New $who. Say “read messages”.")
     }
 
+    /** Debug builds only (the emulator check); your installed app never logs what it hears. */
+    private fun dbg(msg: String) {
+        if (BuildConfig.DEBUG) android.util.Log.i("JarvisDbg", msg)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        dbg("onStartCommand action=${intent?.action}")
         when (intent?.action) {
             ACTION_STOP -> {
                 JarvisSession.add(false, "Driving mode off. Drive safe.")
@@ -117,6 +123,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        dbg("onDestroy")
         stopping = true
         isRunning = false
         handler.removeCallbacksAndMessages(null)
@@ -368,6 +375,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
 
     /** Heard by the offline listener. */
     private fun onCommandHeard(text: String) {
+        dbg("offline heard: $text (mode=$mode standby=$standby)")
         if (mode != Mode.COMMANDS && mode != Mode.IN_CALL) return
         if (standby) {
             // Only "start" counts; everything else is dropped on the spot.
@@ -392,7 +400,10 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     private val problemsShown = mutableSetOf<String>()
 
     /** Shows a problem once in the chat (not spoken), so it's visible why Jarvis can't hear. */
+    private fun reportProblemDbg(m: String) = dbg("problem: $m")
+
     private fun reportProblem(msg: String) {
+        reportProblemDbg(msg)
         if (problemsShown.add(msg)) JarvisSession.add(false, "⚠️ $msg")
         JarvisSession.hint("⚠️ $msg")
     }
@@ -518,6 +529,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun onOneShotResult(kind: Listen, heard: List<String>) {
+        dbg("recogniser heard: $heard kind=$kind")
         if (stopping) return
         if (standby) {
             if (heard.any { wakesUp(it) }) run(Command.Resume) else listenForCommands()
@@ -613,6 +625,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun run(command: Command) {
+        dbg("run $command")
         if (command == Command.Play || command == Command.NextSong || command == Command.PreviousSong) musicPlaying = true
         JarvisSession.setState(JarvisState.THINKING)
         val reply = try {
