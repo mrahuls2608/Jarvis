@@ -434,4 +434,15 @@ class AssistantTest {
             NavText.eta(listOf("1 hr 5 min (62 km) · Arrive 6:30 pm")))
         assertNull(NavText.eta(listOf("300 m", "Turn left onto MG Road")))
     }
+
+    @Test fun setVolumeLevel() {
+        assertEquals(Command.SetVolume(50), CommandParser.parse("volume 50"))
+        assertEquals(Command.SetVolume(50), CommandParser.parse("set volume to fifty percent"))
+        assertEquals(Command.SetVolume(100), CommandParser.parse("max volume"))
+        assertEquals(Command.SetVolume(100), CommandParser.parse("full volume"))
+        assertEquals(Command.SetVolume(50), CommandParser.parse("half volume"))
+        assertEquals(Command.SetVolume(10), CommandParser.parse("volume minimum"))
+        assertEquals(Command.VolumeUp, CommandParser.parse("volume up"))
+        assertEquals(Command.VolumeDown, CommandParser.parse("volume down"))
+    }
 }

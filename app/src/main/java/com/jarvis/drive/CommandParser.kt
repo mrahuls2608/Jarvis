@@ -8,6 +8,8 @@ sealed class Command {
     object Play : Command()
     object VolumeUp : Command()
     object VolumeDown : Command()
+    /** "volume 50", "max volume", "half volume". */
+    data class SetVolume(val percent: Int) : Command()
     object NowPlaying : Command()
     object Time : Command()
     object Date : Command()
@@ -250,12 +252,26 @@ object CommandParser {
         if (s.matches(Regex("play|resume|continue|unpause|play (?:the )?(?:music|song|songs|it)|play (?:a|some) (?:song|songs|music)|start (?:the )?music|resume (?:the )?music|resume (?:the )?(?:music|song|it)|start (?:the )?(?:music|song)|continue (?:the )?(?:music|song)"))
         ) return Command.Play
 
-        if (s.matches(Regex("(?:(?:a )?(?:little |bit |a bit )?louder|increase|raise|volume (?:up|increase|high|higher)|(?:increase|raise) (?:the )?(?:volume|sound)|turn (?:it |the volume |the sound )?up|sound up|more volume|full volume|too low|can't hear|cant hear|call volume up)(?: a bit| a little| please)?"))
+        if (s.matches(Regex("(?:(?:a )?(?:little |bit |a bit )?louder|increase|raise|volume (?:up|increase|high|higher)|(?:increase|raise) (?:the )?(?:volume|sound)|turn (?:it |the volume |the sound )?up|sound up|more volume|too low|can't hear|cant hear|call volume up)(?: a bit| a little| please)?"))
         ) return Command.VolumeUp
 
         if (s.matches(Regex("(?:quieter|softer|decrease|reduce|lower|volume (?:down|decrease|reduce|low|lower)|(?:decrease|reduce|lower) (?:the )?(?:volume|sound)|turn (?:it |the volume |the sound )?down|sound down|less volume|too loud|call volume down)(?: a bit| a little| please)?"))
         ) return Command.VolumeDown
 
+        // Set the volume to a level: "volume 50", "volume to fifty percent", "max volume", "half volume".
+        run {
+            val levels = mapOf("max" to 100, "maximum" to 100, "full" to 100, "half" to 50, "medium" to 50,
+                "minimum" to 10, "min" to 10, "zero" to 0, "mute" to 0)
+            val numWords = mapOf("ten" to 10, "twenty" to 20, "thirty" to 30, "forty" to 40, "fifty" to 50,
+                "sixty" to 60, "seventy" to 70, "eighty" to 80, "ninety" to 90, "hundred" to 100, "one hundred" to 100)
+            val m = Regex("^(?:set |make |put |turn )?(?:the )?(?:volume|sound)(?: to| at| on)? (.+?)(?: percent| per cent|%)?$").matchEntire(s)
+                ?: Regex("^(max|maximum|full|half|medium|minimum|min) (?:volume|sound)$").matchEntire(s)
+            if (m != null) {
+                val v = m.groupValues[1].trim()
+                val pct = v.toIntOrNull() ?: numWords[v] ?: levels[v]
+                if (pct != null && pct in 0..100) return Command.SetVolume(pct)
+            }
+        }
         run {
             val w = s.split(" ")
             if (w.size <= 7 && w.any { it in setOf("volume", "sound", "audio", "loud", "louder", "quieter", "softer") }) {

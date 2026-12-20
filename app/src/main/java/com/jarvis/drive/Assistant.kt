@@ -23,6 +23,10 @@ interface Media {
     fun play()
     fun volumeUp()
     fun volumeDown()
+    /** Sets music volume to [percent] of the maximum. */
+    fun setVolume(percent: Int) {}
+    /** Current music volume as a percentage, or null if unknown. */
+    fun volumePercent(): Int? = null
     fun nowPlaying(): String?
     /** True while a phone call is going on (volume then means call volume). */
     fun inCall(): Boolean = false
@@ -272,11 +276,12 @@ class Assistant(
         Command.Pause -> { media.pause(); Reply("Paused.") }
         Command.Play -> { media.play(); Reply("Playing.") }
         Command.VolumeUp -> {
-            media.volumeUp(); Reply(if (media.inCall()) "Call volume up." else "Volume up.")
+            media.volumeUp(); Reply(if (media.inCall()) "Call volume up." else volumeSaid("Volume up"))
         }
         Command.VolumeDown -> {
-            media.volumeDown(); Reply(if (media.inCall()) "Call volume down." else "Volume down.")
+            media.volumeDown(); Reply(if (media.inCall()) "Call volume down." else volumeSaid("Volume down"))
         }
+        is Command.SetVolume -> { media.setVolume(command.percent); Reply(volumeSaid("Volume")) }
         Command.NowPlaying -> Reply(media.nowPlaying()?.let { "This is $it." } ?: "I can't see what's playing.")
         Command.Time -> Reply("It's ${SimpleDateFormat("h:mm a", Locale.ENGLISH).format(now())}.")
         Command.Date -> Reply("Today is ${SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH).format(now())}.")
@@ -347,6 +352,9 @@ class Assistant(
         val turn = navigation.nextTurn() ?: return Reply("Google Maps isn't giving directions right now.")
         return Reply(turn)
     }
+
+    private fun volumeSaid(what: String): String =
+        media.volumePercent()?.let { "$what, $it percent." } ?: "$what."
 
     private fun eta(): Reply {
         if (!navigation.supported()) return Reply("This version of Jarvis can't read Google Maps, so I can't tell the arrival time.")

@@ -604,6 +604,7 @@ class MainActivity : Activity() {
             appendLine("Voice: " + Diag.voice)
             appendLine("Last heard: " + Diag.lastHeard)
             appendLine("Last said: " + Diag.lastSpoken)
+            appendLine("Last action: " + Diag.lastAction)
             appendLine("Wake word: " + JarvisSession.wakeWord(this@MainActivity))
             appendLine()
             if (problems.isEmpty()) appendLine("No warnings.")

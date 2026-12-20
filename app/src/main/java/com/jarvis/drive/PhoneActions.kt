@@ -160,10 +160,12 @@ class AndroidMedia(private val context: Context) : Media {
 
     /** Moves the volume by about 2 steps (about a tenth of the range), and shows the volume bar. */
     private fun step(up: Boolean) {
+        val before = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         for (st in streams()) {
             val max = audio.getStreamMaxVolume(st).coerceAtLeast(1)
             val cur = audio.getStreamVolume(st)
-            val by = (max / 8).coerceAtLeast(1)
+            // About a fifth of the range per step (at least 2 steps), so you can hear the change.
+            val by = maxOf(2, (max + 2) / 5)
             val target = (if (up) cur + by else cur - by).coerceIn(0, max)
             try {
                 audio.setStreamVolume(st, target, AudioManager.FLAG_SHOW_UI)
@@ -175,6 +177,23 @@ class AndroidMedia(private val context: Context) : Media {
                 }
             }
         }
+        val music = AudioManager.STREAM_MUSIC
+        Diag.lastAction = "Volume ${if (up) "up" else "down"}: music $before → ${audio.getStreamVolume(music)} of ${audio.getStreamMaxVolume(music)}" +
+            (if (audio.mode != AudioManager.MODE_NORMAL) " (phone audio mode ${audio.mode})" else "")
+    }
+
+    override fun setVolume(percent: Int) {
+        val st = AudioManager.STREAM_MUSIC
+        val max = audio.getStreamMaxVolume(st)
+        val target = (max * percent.coerceIn(0, 100) + 50) / 100
+        runCatching { audio.setStreamVolume(st, target, AudioManager.FLAG_SHOW_UI) }
+        Diag.lastAction = "Set volume to $percent%: now ${audio.getStreamVolume(st)} of $max"
+    }
+
+    override fun volumePercent(): Int? {
+        val st = AudioManager.STREAM_MUSIC
+        val max = audio.getStreamMaxVolume(st).takeIf { it > 0 } ?: return null
+        return (audio.getStreamVolume(st) * 100 + max / 2) / max
     }
 
     override fun volumeUp() = step(true)

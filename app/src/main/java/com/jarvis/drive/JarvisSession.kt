@@ -173,6 +173,7 @@ object Diag {
     @Volatile var voice = "Not started"
     @Volatile var lastHeard = "—"
     @Volatile var lastSpoken = "—"
+    @Volatile var lastAction = "—"
     @Volatile private var peak = 0f
     @Volatile private var peakAt = 0L
 
