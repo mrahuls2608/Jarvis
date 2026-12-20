@@ -30,6 +30,15 @@ done
 adb shell am start -n $P/.MainActivity -a com.jarvis.drive.START_DRIVING
 sleep 15
 adb exec-out screencap -p > shot3.png
+# Status screen (tap the version number).
+adb shell uiautomator dump /sdcard/ui2.xml >/dev/null
+B=$(adb shell cat /sdcard/ui2.xml | tr '>' '\n' | grep "$P:id/versionText" | grep -o 'bounds="[^"]*"' | head -1)
+read X1 Y1 X2 Y2 < <(echo "$B" | grep -o '[0-9]\+' | tr '\n' ' ')
+adb shell input tap $(( (X1 + X2) / 2 )) $(( (Y1 + Y2) / 2 ))
+sleep 2
+adb exec-out screencap -p > shot5.png
+adb shell input keyevent 4
+sleep 1
 echo "=== Jarvis debug log"; adb logcat -d -s JarvisDbg:I | tail -40
 
 # Dark mode.

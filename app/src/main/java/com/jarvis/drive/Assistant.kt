@@ -227,6 +227,7 @@ class Assistant(
 
     val isWaitingForSim: Boolean get() = currentPending() != null
     val isWaitingForChoice: Boolean get() = currentChoice() != null
+    val isWaitingForWakeWord: Boolean get() = wakeAskedAt != null
 
     /** [heard] are the speech recogniser's guesses, best first. Returns null to stay silent. */
     fun handle(heard: List<String>): Reply? = understand(heard)?.let { execute(it.second) }

@@ -71,7 +71,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         JarvisSession.setState(JarvisState.THINKING)
         commands = CommandListener(this,
             onCommand = { text -> handler.post { onCommandHeard(text) } },
-            onLevel = { v -> JarvisSession.level(v) },
+            onLevel = { v -> JarvisSession.level(v); Diag.level(v) },
             onPartial = { text -> JarvisSession.live(text) },
             onProblem = { msg -> handler.post { reportProblem(msg) } },
             onNotACommand = { handler.post { if (!standby && mode == Mode.COMMANDS) JarvisSession.hint("I heard you, but that's not a command I know. Say \"help\".") } })
@@ -79,9 +79,14 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         // The offline listener loads in the background. It's used while music plays (it never
         // pauses your music) or always if you turn it on; otherwise the phone's recogniser.
         commands.prepare(
-            onReady = { modelReady = true; builtForWake = CommandParser.wakeWord; if (wantOffline()) listenForCommands() },
+            onReady = {
+                modelReady = true; Diag.model = "Ready"
+                builtForWake = CommandParser.wakeWord
+                if (wantOffline() && mode != Mode.SPEAKING && mode != Mode.IN_CALL) listenForCommands()
+            },
             onFailed = {
-                modelFailed = true
+                modelFailed = true; Diag.model = "Failed: $it"
+                if (waitingForModel) { waitingForModel = false; listenForCommands() }
                 if (JarvisSession.useOfflineListener(this)) {
                     reportProblem("Offline listening isn't working on this phone ($it), so I'll use the phone's recogniser.")
                 }
@@ -203,6 +208,8 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         val engine = tts
         ttsInitDone = true
         if (status != TextToSpeech.SUCCESS || engine == null) {
+            Diag.voice = "Failed to start (status $status)"
+            reportProblem("The phone's voice engine didn't start, so I can't speak. Install \"Speech Services by Google\" from the Play Store.")
             JarvisSession.voiceMissing = true
             JarvisSession.add(false, "I can't speak yet: this phone has no voice engine. Tap \"Install voice\" in Finish setup.")
             maybeGreet()
@@ -226,6 +233,8 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             }
             JarvisSession.voiceMissing = false
         }
+        Diag.voice = "Ready: ${engine.defaultEngine}, " + (runCatching { engine.voice?.name }.getOrNull() ?: "default voice") +
+            (if (locale == null) " — NO English voice" else "")
         engine.setSpeechRate(1.15f)
         // Same channel as Google Maps directions: goes to the car speakers and ducks the music.
         engine.setAudioAttributes(speechAttributes)
@@ -268,6 +277,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
 
     private fun speak(reply: Reply) {
         val text = reply.speech
+        if (text != null) Diag.lastSpoken = if (tts == null || !ttsReady) "“$text” (NOT spoken: voice engine not ready)" else "“$text”"
         val engine = tts
         if (text == null || engine == null || !ttsReady) {
             afterReply(reply)
@@ -318,9 +328,12 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             stopSelf()
             return
         }
-        when (reply.listen) {
+        // After "Yes?" the offline listener is enough (it knows every command). The phone's
+        // recogniser is only needed for a contact name or a new wake word.
+        val listen = if (reply.listen == Listen.ANYTHING && modelReady && !assistant.isWaitingForWakeWord) Listen.COMMANDS else reply.listen
+        when (listen) {
             Listen.COMMANDS -> handler.postDelayed({ listenForCommands() }, if (reply.afterSpeech != null) 2500 else 50)
-            else -> handler.postDelayed({ listenOnce(reply.listen) }, 50)
+            else -> handler.postDelayed({ listenOnce(listen) }, 50)
         }
     }
 
@@ -339,8 +352,25 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
 
     // ---------- Listening ----------
 
+    private var waitingForModel = false
+    private val startedAt = android.os.SystemClock.uptimeMillis()
+
     private fun listenForCommands() {
         if (stopping || mode == Mode.SPEAKING) return
+        // Just started and the offline listener is still loading: wait for it (up to 8 s)
+        // instead of starting the phone's recogniser, which then fights it for the mic.
+        if (!modelReady && !modelFailed && JarvisSession.useOfflineListener(this) &&
+            android.os.SystemClock.uptimeMillis() - startedAt < 8000
+        ) {
+            waitingForModel = true
+            Diag.listener = "Waiting for the offline listener to load…"
+            mode = Mode.COMMANDS
+            JarvisSession.setState(JarvisState.THINKING)
+            handler.removeCallbacks(retryListen)
+            handler.postDelayed(retryListen, 500)
+            return
+        }
+        waitingForModel = false
         if (inCall()) {
             enterCall()
             return
@@ -357,6 +387,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         }
         cancelOneShot()
         offlineActive = true
+        Diag.listener = "Offline listener (works with screen off, no internet)"
         mode = Mode.COMMANDS
         JarvisSession.setState(if (standby) JarvisState.STANDBY else JarvisState.LISTENING)
         updateNotification(when {
@@ -376,6 +407,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     /** Heard by the offline listener. */
     private fun onCommandHeard(text: String) {
         dbg("offline heard: $text (mode=$mode standby=$standby)")
+        Diag.lastHeard = "“$text” (offline listener)"
         if (mode != Mode.COMMANDS && mode != Mode.IN_CALL) return
         if (standby) {
             // Only "start" counts; everything else is dropped on the spot.
@@ -404,6 +436,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
 
     private fun reportProblem(msg: String) {
         reportProblemDbg(msg)
+        Diag.problem(this, msg)
         if (problemsShown.add(msg)) JarvisSession.add(false, "⚠️ $msg")
         JarvisSession.hint("⚠️ $msg")
     }
@@ -429,6 +462,8 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             return
         }
         preferOffline = !online()
+        Diag.listener = "Phone's recogniser" + (if (preferOffline) " (offline)" else " (online)") +
+            (if (kind == Listen.COMMANDS) "" else ", for a " + kind.name.lowercase())
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             say(Reply("I need the Google app for that. Please install or enable it."))
             return
@@ -520,16 +555,20 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1500L)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
         }
-        try {
-            rec.startListening(intent)
-        } catch (e: Exception) {
-            cancelOneShot()
-            listenForCommands()
-        }
+        handler.postDelayed({
+            if (oneShot !== rec) return@postDelayed
+            try {
+                rec.startListening(intent)
+            } catch (e: Exception) {
+                cancelOneShot()
+                listenForCommands()
+            }
+        }, 250)
     }
 
     private fun onOneShotResult(kind: Listen, heard: List<String>) {
         dbg("recogniser heard: $heard kind=$kind")
+        Diag.lastHeard = heard.firstOrNull()?.let { "“$it” (phone's recogniser)" } ?: "nothing (phone's recogniser)"
         if (stopping) return
         if (standby) {
             if (heard.any { wakesUp(it) }) run(Command.Resume) else listenForCommands()
@@ -569,6 +608,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         run(understood.second)
     }
 
+    private val retryListen = Runnable { listenForCommands() }
     private var offlineEnglishMissing = false
     private var oneShotKind = Listen.COMMANDS
 
@@ -579,6 +619,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         offlineActive = true
         JarvisSession.setState(JarvisState.HEARING)
         updateNotification("Listening…")
+        Diag.listener = "Offline listener, any words (for a " + kind.name.lowercase() + ")"
         val timeout = Runnable { commands.cancelFree() }
         commands.listenFreeOnce { text ->
             handler.post {

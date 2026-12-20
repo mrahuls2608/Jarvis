@@ -274,7 +274,8 @@ class CommandListener(
 
         fun finish() {
             running = false
-            runCatching { join(500) }
+            // Wait until the mic is really free, or the phone's recogniser can't record.
+            runCatching { join(1500) }
             close()
         }
     }

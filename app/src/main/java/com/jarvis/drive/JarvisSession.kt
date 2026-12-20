@@ -161,3 +161,49 @@ object JarvisSession {
         if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post(block)
     }
 }
+
+/**
+ * What's going on inside Jarvis, for the Status screen (tap the version number).
+ * Only technical states and warning messages — never what you said, except the last few
+ * words heard, which live in memory only.
+ */
+object Diag {
+    @Volatile var listener = "Not started"
+    @Volatile var model = "Loading…"
+    @Volatile var voice = "Not started"
+    @Volatile var lastHeard = "—"
+    @Volatile var lastSpoken = "—"
+    @Volatile private var peak = 0f
+    @Volatile private var peakAt = 0L
+
+    fun level(v: Float) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (v >= peak || now - peakAt > 10_000) { peak = v; peakAt = now }
+    }
+
+    /** Loudest sound in the last 10 seconds, as a word. */
+    fun micLevel(): String {
+        val p = if (android.os.SystemClock.uptimeMillis() - peakAt > 10_000) 0f else peak
+        return when {
+            p <= 0.001f -> "silent (nothing reaching Jarvis)"
+            p < 0.08f -> "very quiet"
+            p < 0.3f -> "hearing sound"
+            else -> "hearing you clearly"
+        } + " (${(p * 100).toInt()}%)"
+    }
+
+    private fun prefs(c: Context) = c.getSharedPreferences("diag", Context.MODE_PRIVATE)
+
+    /** Keeps the last 15 warnings, with the time, until you clear them. */
+    fun problem(c: Context, msg: String) {
+        val time = java.text.SimpleDateFormat("d MMM, h:mm a", java.util.Locale.ENGLISH).format(java.util.Date())
+        val list = problems(c).toMutableList()
+        list.add(0, "$time — $msg")
+        prefs(c).edit().putString("list", list.take(15).joinToString("\n")).apply()
+    }
+
+    fun problems(c: Context): List<String> =
+        prefs(c).getString("list", "").orEmpty().split("\n").filter { it.isNotBlank() }
+
+    fun clear(c: Context) = prefs(c).edit().remove("list").apply()
+}

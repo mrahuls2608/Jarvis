@@ -82,8 +82,9 @@ class MainActivity : Activity() {
         lastReply = findViewById(R.id.lastReply)
         wave = findViewById(R.id.wave)
         liveText = findViewById(R.id.liveText)
-        findViewById<TextView>(R.id.versionText).text = "v" + packageManager.getPackageInfo(packageName, 0).versionName
+        findViewById<TextView>(R.id.versionText).text = versionLabel()
         setupThemeButton(findViewById(R.id.themeButton))
+        findViewById<TextView>(R.id.versionText).setOnClickListener { showStatus() }
         bigButton = findViewById(R.id.bigButton)
         bigText = findViewById(R.id.bigText)
         bigIcon = findViewById(R.id.bigIcon)
@@ -159,7 +160,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        JarvisSession.onChange = { render(); refreshSetup() }
+        JarvisSession.onChange = { render(); refreshSetup(); findViewById<TextView>(R.id.versionText).text = versionLabel() }
         JarvisSession.onLevel = { face.setLevel(it); wave.setLevel(it) }
         renderedCount = -1
         renderedState = null
@@ -576,5 +577,47 @@ class MainActivity : Activity() {
             button.text = label(next)
             ui.setApplicationNightMode(next) // the screen redraws in the new colours
         }
+    }
+
+    // ---------- Status (tap the version number) ----------
+
+    private fun versionLabel(): String {
+        val v = "v" + packageManager.getPackageInfo(packageName, 0).versionName
+        val n = Diag.problems(this).size
+        return if (n > 0) "$v  ⚠️$n" else "$v  ⓘ"
+    }
+
+    /** What Jarvis is doing right now, and every warning it has shown. Send a screenshot of this. */
+    private fun showStatus() {
+        val pm = getSystemService(PowerManager::class.java)
+        val battery = if (pm.isIgnoringBatteryOptimizations(packageName)) "Unrestricted ✓" else "Restricted — Android may stop Jarvis with the screen off"
+        val mic = if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "Allowed ✓" else "NOT allowed"
+        val running = DrivingService.isRunning
+        val problems = Diag.problems(this)
+        val text = buildString {
+            appendLine("Driving mode: " + if (running) "ON (${JarvisSession.state.name.lowercase()})" else "off")
+            appendLine("Listening with: " + if (running) Diag.listener else "—")
+            appendLine("Offline listener: " + Diag.model)
+            appendLine("Microphone: " + if (running) Diag.micLevel() else "—")
+            appendLine("Mic permission: $mic")
+            appendLine("Battery: $battery")
+            appendLine("Voice: " + Diag.voice)
+            appendLine("Last heard: " + Diag.lastHeard)
+            appendLine("Last said: " + Diag.lastSpoken)
+            appendLine("Wake word: " + JarvisSession.wakeWord(this@MainActivity))
+            appendLine()
+            if (problems.isEmpty()) appendLine("No warnings.")
+            else { appendLine("Warnings (newest first):"); problems.forEach { appendLine("• $it") } }
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Jarvis status")
+            .setMessage(text)
+            .setPositiveButton("OK", null)
+            .setNeutralButton("Clear warnings") { _, _ ->
+                Diag.clear(this)
+                findViewById<TextView>(R.id.versionText).text = versionLabel()
+            }
+            .show()
+        dialog.findViewById<TextView>(android.R.id.message)?.setTextIsSelectable(true)
     }
 }
