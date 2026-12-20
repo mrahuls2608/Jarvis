@@ -1,0 +1,76 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.jarvis'
+version = '1.0.0'
+
+// The voice engine is the same Kotlin code as the original Android app (../../../../app).
+// It is copied in at build time, so there is one copy of it to fix and test.
+def appSrc = file("${projectDir}/../../../../app/src")
+def gen = file("${buildDir}/generated/jarvisEngine")
+
+def syncEngineSources = tasks.register('syncEngineSources', Sync) {
+  from("${appSrc}/main/java/com/jarvis/drive") {
+    exclude 'MainActivity.kt', 'CloudFaceView.kt', 'WaveView.kt'
+  }
+  from("${appSrc}/full/java/com/jarvis/drive")
+  into("${gen}/java/com/jarvis/drive")
+}
+
+def syncEngineRes = tasks.register('syncEngineRes', Sync) {
+  from("${appSrc}/main/res") {
+    include 'raw/grammar.json', 'drawable/ic_mic.xml', 'drawable/ic_navigation.xml'
+    filter { String line -> line.replace('@color/on_accent', '#FFFFFFFF') }
+  }
+  into("${gen}/res")
+}
+
+// The offline speech model (~40 MB, Apache 2.0), downloaded at build time like the original app.
+def voskModel = 'vosk-model-small-en-us-0.15'
+def modelDir = file("${gen}/assets/model-en-us")
+def downloadVoskModel = tasks.register('downloadVoskModel') {
+  outputs.dir(modelDir)
+  onlyIf { !new File(modelDir, 'uuid').exists() }
+  doLast {
+    def work = temporaryDir
+    def zip = new File(work, 'model.zip')
+    logger.lifecycle("Downloading ${voskModel} …")
+    new URL("https://alphacephei.com/vosk/models/${voskModel}.zip").withInputStream { i -> zip.withOutputStream { it << i } }
+    def unzipped = new File(work, 'unzipped')
+    unzipped.deleteDir()
+    project.copy { from(project.zipTree(zip)); into(unzipped) }
+    modelDir.deleteDir()
+    project.copy { from(new File(unzipped, voskModel)); into(modelDir) }
+    new File(modelDir, 'uuid').text = voskModel
+    zip.delete()
+  }
+}
+
+android {
+  namespace "com.jarvis.drive"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+    minSdkVersion 26
+    buildConfigField "boolean", "NOTIFICATION_ACCESS", "false"
+  }
+  buildFeatures {
+    buildConfig true
+  }
+  sourceSets {
+    main {
+      java.srcDirs += ["${gen}/java"]
+      res.srcDirs += ["${gen}/res"]
+      assets.srcDirs += ["${gen}/assets"]
+    }
+  }
+}
+
+tasks.named('preBuild') { dependsOn(syncEngineSources, syncEngineRes, downloadVoskModel) }
+
+dependencies {
+  implementation 'net.java.dev.jna:jna:5.13.0@aar'
+  implementation 'com.alphacephei:vosk-android:0.3.47@aar'
+}

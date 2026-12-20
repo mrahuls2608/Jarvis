@@ -1,0 +1,42 @@
+name: Deploy backend (Firebase)
+
+# Run by hand: Actions → Deploy backend (Firebase) → Run workflow.
+# Needs these repository secrets:
+#   FIREBASE_SERVICE_ACCOUNT  JSON key of a service account with the "Firebase Admin" role
+#   ANTHROPIC_API_KEY         the Claude API key (stored in Google Secret Manager, never in the app)
+# and the repository variable FIREBASE_PROJECT_ID.
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/functions/package-lock.json
+      - name: Build and test
+        working-directory: backend/functions
+        run: |
+          npm ci
+          npm test
+      - name: Deploy
+        working-directory: backend
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          PROJECT: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: |
+          test -n "$SA" || { echo "Add the FIREBASE_SERVICE_ACCOUNT secret first."; exit 1; }
+          test -n "$PROJECT" || { echo "Add the FIREBASE_PROJECT_ID variable first."; exit 1; }
+          echo "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          if [ -n "$ANTHROPIC_API_KEY" ]; then
+            printf '%s' "$ANTHROPIC_API_KEY" | npx --yes firebase-tools@latest functions:secrets:set ANTHROPIC_API_KEY \
+              --data-file=- --project "$PROJECT" --non-interactive --force
+          fi
+          npx --yes firebase-tools@latest deploy --only functions,firestore --project "$PROJECT" --non-interactive --force
+          rm -f "$RUNNER_TEMP/sa.json"

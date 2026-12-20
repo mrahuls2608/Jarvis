@@ -330,7 +330,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         }
         // After "Yes?" the offline listener is enough (it knows every command). The phone's
         // recogniser is only needed for a contact name or a new wake word.
-        val listen = if (reply.listen == Listen.ANYTHING && modelReady && !assistant.isWaitingForWakeWord) Listen.COMMANDS else reply.listen
+        val listen = if (reply.listen == Listen.ANYTHING && modelReady && !assistant.isWaitingForWakeWord && JarvisSession.askAi == null) Listen.COMMANDS else reply.listen
         when (listen) {
             Listen.COMMANDS -> handler.postDelayed({ listenForCommands() }, if (reply.afterSpeech != null) 2500 else 50)
             else -> handler.postDelayed({ listenOnce(listen) }, 50)
@@ -420,7 +420,8 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         val answering = assistant.isWaitingForSim || assistant.isWaitingForChoice
         if (JarvisSession.wakeWordOnly(this) && !addressed && !answering) return
         val understood = assistant.understand(listOf(text)) ?: run {
-            assistant.notUnderstood()?.let { say(it) }
+            val again = assistant.notUnderstood()
+            if (again != null) say(again) else if (addressed) askAi(text)
             return
         }
         JarvisSession.add(true, understood.first.replaceFirstChar { it.uppercase() })
@@ -597,6 +598,8 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
                 say(again)
                 return
             }
+            if (kind == Listen.ANYTHING && askAi(heard.first())) return
+            if (kind == Listen.COMMANDS && CommandParser.isAddressed(heard.first()) && askAi(heard.first())) return
             if (kind == Listen.COMMANDS) {
                 val said = heard.first()
                 if (said.trim().split(Regex("\\s+")).size <= 6 && !JarvisSession.wakeWordOnly(this)) {
@@ -661,13 +664,35 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             run(Command.Resume)
             return
         }
-        JarvisSession.add(true, text)
         val understood = assistant.understand(listOf(text))
         if (understood == null) {
+            if (askAi(text, typed = true)) return
+            JarvisSession.add(true, text)
             say(Reply("I didn't get that. Say help to hear what I can do."))
             return
         }
         run(understood.second)
+    }
+
+    /**
+     * A question with no command for it goes to the AI, if the React Native app turned it on.
+     * Returns false when AI is off (the caller says "not a command" as before).
+     */
+    private fun askAi(raw: String, typed: Boolean = false): Boolean {
+        val ai = JarvisSession.askAi ?: return false
+        val question = CommandParser.normalize(raw).ifEmpty { return false }
+        if (question.split(" ").size < 2) return false
+        if (!typed) JarvisSession.add(true, raw.trim().replaceFirstChar { it.uppercase() })
+        else JarvisSession.add(true, raw.trim())
+        JarvisSession.setState(JarvisState.THINKING)
+        Diag.lastAction = "AI question"
+        ai(question) { answer ->
+            handler.post {
+                if (!isRunning) return@post
+                say(Reply(answer?.takeIf { it.isNotBlank() } ?: "Sorry, I couldn't get an answer right now."))
+            }
+        }
+        return true
     }
 
     private fun run(command: Command) {
@@ -750,7 +775,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
 
     private fun buildNotification(status: String): Notification {
         val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+            this, 0, (packageManager.getLaunchIntentForPackage(packageName) ?: Intent()), PendingIntent.FLAG_IMMUTABLE
         )
         val stop = PendingIntent.getService(
             this, 1, Intent(this, DrivingService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE

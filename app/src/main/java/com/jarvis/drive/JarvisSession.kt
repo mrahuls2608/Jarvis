@@ -24,6 +24,13 @@ object JarvisSession {
     /** The phone has no usable text-to-speech voice (setup card offers to install one). */
     @Volatile var voiceMissing = false
 
+    /**
+     * Smarter answers, set only by the React Native app when you turn on "AI answers".
+     * Gets a question Jarvis has no command for; calls back with the spoken answer (null = failed).
+     * Null (the plain Jarvis app) = no AI: nothing you say leaves the phone.
+     */
+    @Volatile var askAi: ((question: String, answer: (String?) -> Unit) -> Unit)? = null
+
     /** Jarvis's screen is showing (Android lets it open Maps only then). */
     @Volatile var appVisible = false
 

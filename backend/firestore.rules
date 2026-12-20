@@ -1,0 +1,39 @@
+rules_version = '2';
+
+// Jarvis stores one thing per person: their settings (users/{uid}).
+// No chats, no contacts, no messages, no locations. Only the signed-in owner can read or write it.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /users/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid && validSettings(request.resource.data);
+    }
+
+    // AI usage counters: written only by the server (Admin SDK bypasses these rules).
+    match /usage/{uid}/{rest=**} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function shortString(v, max) {
+      return v is string && v.size() <= max;
+    }
+
+    function validSettings(d) {
+      return d.keys().hasOnly(['wakeWord', 'wakeWordOnly', 'home', 'office', 'aiAnswers', 'theme', 'updatedAt'])
+        && (!('wakeWord' in d) || shortString(d.wakeWord, 40))
+        && (!('wakeWordOnly' in d) || d.wakeWordOnly is bool)
+        && (!('home' in d) || shortString(d.home, 200))
+        && (!('office' in d) || shortString(d.office, 200))
+        && (!('aiAnswers' in d) || d.aiAnswers is bool)
+        && (!('theme' in d) || d.theme in ['auto', 'dark', 'light'])
+        && (!('updatedAt' in d) || d.updatedAt is timestamp);
+    }
+  }
+}

@@ -1,0 +1,185 @@
+name: Jarvis app (React Native)
+
+on:
+  push:
+    paths:
+      - "mobile/**"
+      - "backend/**"
+      - "app/src/**"
+      - ".github/workflows/mobile.yml"
+  workflow_dispatch:
+
+# Firebase web config and Google client IDs are not secrets; set them as repository
+# *variables* (Settings → Secrets and variables → Actions → Variables). Without them the
+# app still builds and works, just without sign-in, sync and AI answers.
+env:
+  EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.FIREBASE_API_KEY }}
+  EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: ${{ vars.FIREBASE_AUTH_DOMAIN }}
+  EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+  EXPO_PUBLIC_FIREBASE_APP_ID: ${{ vars.FIREBASE_APP_ID }}
+  EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.FIREBASE_MESSAGING_SENDER_ID }}
+  EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
+  EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: ${{ vars.GOOGLE_IOS_CLIENT_ID }}
+  EXPO_PUBLIC_GOOGLE_IOS_URL_SCHEME: ${{ vars.GOOGLE_IOS_URL_SCHEME }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            mobile/package-lock.json
+            backend/functions/package-lock.json
+      - name: App - typecheck and tests
+        working-directory: mobile
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+      - name: Backend - build and tests
+        working-directory: backend/functions
+        run: |
+          npm ci
+          npm test
+
+  web:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Build the web app
+        working-directory: mobile
+        run: |
+          npm ci
+          npx expo export --platform web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-web
+          path: mobile/dist
+          retention-days: 30
+
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache voice model
+        uses: actions/cache@v4
+        with:
+          path: mobile/modules/jarvis-engine/android/build/generated/jarvisEngine/assets/model-en-us
+          key: rn-vosk-model-small-en-us-0.15
+
+      - name: Restore signing key
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.jarvis-key
+          key: jarvis-signing-key-v1
+
+      - name: Load signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.JARVIS_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
+        run: |
+          K="$HOME/.jarvis-key"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/jarvis.jks"
+            echo "JARVIS_KEYSTORE=$RUNNER_TEMP/jarvis.jks" >> "$GITHUB_ENV"
+            echo "JARVIS_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            PW="$KEYSTORE_PASSWORD"; KS="$RUNNER_TEMP/jarvis.jks"
+          elif [ -f "$K/jarvis.jks" ]; then
+            PW=$(cat "$K/password"); KS="$K/jarvis.jks"
+            echo "::add-mask::$PW"
+            echo "JARVIS_KEYSTORE=$KS" >> "$GITHUB_ENV"
+            echo "JARVIS_KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+          else
+            echo "No saved key yet (the Build APK workflow makes it): using a one-off key."
+            mkdir -p "$RUNNER_TEMP/k"; PW=$(openssl rand -hex 16); KS="$RUNNER_TEMP/k/jarvis.jks"
+            keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias jarvis -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass "$PW" -keypass "$PW" -dname "CN=Jarvis"
+            echo "JARVIS_KEYSTORE=$KS" >> "$GITHUB_ENV"
+            echo "JARVIS_KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+          fi
+          echo "Fingerprints for Google sign-in (Firebase → Project settings → Android app → SHA certificate fingerprints):"
+          keytool -list -v -keystore "$KS" -storepass "$PW" | grep -E "SHA1:|SHA256:" || true
+
+      - name: Generate the Android project
+        working-directory: mobile
+        run: |
+          npm ci
+          npx expo prebuild --platform android --no-install
+          echo "org.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g" >> android/gradle.properties
+
+      - name: Build APK
+        working-directory: mobile/android
+        run: |
+          ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/zipalign -f -P 16 4 app/build/outputs/apk/release/app-release.apk aligned.apk
+          $BT/apksigner sign --ks "$JARVIS_KEYSTORE" --ks-pass env:JARVIS_KEYSTORE_PASSWORD \
+            --ks-key-alias jarvis --key-pass env:JARVIS_KEYSTORE_PASSWORD \
+            --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+            --out $GITHUB_WORKSPACE/Jarvis-App.apk aligned.apk
+
+      - name: Check APK
+        run: |
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          a=Jarvis-App.apk
+          echo "== $a ($(du -h $a | cut -f1))"
+          $BT/aapt2 dump badging $a | grep -E "package:|SdkVersion|native-code" || true
+          $BT/apksigner verify --verbose $a | head -5
+          $BT/zipalign -c -P 16 4 $a && echo "Alignment OK"
+          if $BT/aapt2 dump xmltree --file AndroidManifest.xml $a | grep -q BIND_NOTIFICATION_LISTENER; then
+            echo "The app must not ask for notification access (Play Protect blocks it)"; exit 1
+          fi
+          unzip -l $a | grep -q "assets/model-en-us/" && echo "Offline speech model: included"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jarvis-App-apk
+          path: Jarvis-App.apk
+          retention-days: 30
+
+  # Installs the APK on an Android 13 emulator, opens it, and prints screenshots and errors.
+  android-test:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: Jarvis-App-apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          script: bash .github/scripts/rn_emulator_test.sh
