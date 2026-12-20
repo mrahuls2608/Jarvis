@@ -26,6 +26,21 @@ class AndroidPhone(private val context: Context) : Phone {
     private fun has(permission: String) =
         context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
+    override fun allContacts(): List<Contact> {
+        if (!has(Manifest.permission.READ_CONTACTS)) return emptyList()
+        val out = mutableListOf<Contact>()
+        context.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER,
+                ContactsContract.CommonDataKinds.Phone.STARRED), null, null, null)?.use { c ->
+            while (c.moveToNext()) {
+                val name = c.getString(0) ?: continue
+                val number = c.getString(1) ?: continue
+                out += Contact(name, number, starred = c.getInt(2) == 1)
+            }
+        }
+        return out.distinctBy { it.name }
+    }
+
     override fun findContacts(query: String): List<Contact> {
         if (!has(Manifest.permission.READ_CONTACTS)) return emptyList()
         // Search loosely on the first word; ContactMatcher then picks the best one.
@@ -179,4 +194,11 @@ class AndroidNavigation(private val context: Context) : Navigation {
     override fun supported() = BuildConfig.NOTIFICATION_ACCESS
     override fun canReadNavigation() = supported() && JarvisNotificationListener.isEnabled(context)
     override fun nextTurn(): String? = JarvisNotificationListener.currentDirections
+    override fun eta(): String? = JarvisNotificationListener.currentEta
+}
+
+/** New messages from notifications (full version only). Nothing is saved. */
+class AndroidInbox(private val context: Context) : Inbox {
+    override fun supported() = BuildConfig.NOTIFICATION_ACCESS && JarvisNotificationListener.isEnabled(context)
+    override fun takeUnread(): List<String> = JarvisNotificationListener.takeUnread()
 }

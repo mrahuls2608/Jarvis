@@ -83,6 +83,7 @@ class MainActivity : Activity() {
         wave = findViewById(R.id.wave)
         liveText = findViewById(R.id.liveText)
         findViewById<TextView>(R.id.versionText).text = "v" + packageManager.getPackageInfo(packageName, 0).versionName
+        setupThemeButton(findViewById(R.id.themeButton))
         bigButton = findViewById(R.id.bigButton)
         bigText = findViewById(R.id.bigText)
         bigIcon = findViewById(R.id.bigIcon)
@@ -540,5 +541,34 @@ class MainActivity : Activity() {
         private const val REQ_PERMISSIONS = 1
         private const val REQ_START = 2
         const val ACTION_START_DRIVING = "com.jarvis.drive.START_DRIVING"
+    }
+
+    // ---------- Light / dark mode ----------
+
+    /** Tap to cycle Auto (follows the phone) → Dark → Light. Saved as a setting. */
+    private fun setupThemeButton(button: TextView) {
+        if (android.os.Build.VERSION.SDK_INT < 31) {
+            button.visibility = View.GONE // older Android: follows the phone's own dark mode
+            return
+        }
+        val ui = getSystemService(android.app.UiModeManager::class.java)
+        val prefs = getSharedPreferences("jarvis", MODE_PRIVATE)
+        fun label(m: Int) = when (m) {
+            android.app.UiModeManager.MODE_NIGHT_YES -> "☾ Dark"
+            android.app.UiModeManager.MODE_NIGHT_NO -> "☀ Light"
+            else -> "◐ Auto"
+        }
+        val saved = prefs.getInt("theme", android.app.UiModeManager.MODE_NIGHT_AUTO)
+        button.text = label(saved)
+        button.setOnClickListener {
+            val next = when (prefs.getInt("theme", android.app.UiModeManager.MODE_NIGHT_AUTO)) {
+                android.app.UiModeManager.MODE_NIGHT_AUTO -> android.app.UiModeManager.MODE_NIGHT_YES
+                android.app.UiModeManager.MODE_NIGHT_YES -> android.app.UiModeManager.MODE_NIGHT_NO
+                else -> android.app.UiModeManager.MODE_NIGHT_AUTO
+            }
+            prefs.edit().putInt("theme", next).apply()
+            button.text = label(next)
+            ui.setApplicationNightMode(next) // the screen redraws in the new colours
+        }
     }
 }

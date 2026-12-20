@@ -10,6 +10,8 @@ data class Contact(val name: String, val number: String, val starred: Boolean = 
 interface Phone {
     /** Everyone whose name could match [query] (loosely); [ContactMatcher] picks the right one. */
     fun findContacts(query: String): List<Contact>
+    /** Every contact (for sound-alike matching when the exact name wasn't heard). */
+    fun allContacts(): List<Contact> = emptyList()
     fun simCount(): Int
     fun placeCall(number: String, sim: Int?): Boolean
 }
@@ -31,6 +33,51 @@ interface Navigation {
     fun supported(): Boolean = true
     fun canReadNavigation(): Boolean
     fun nextTurn(): String?
+    /** "15 minutes and 6 kilometres to go…" from Google Maps, or null. */
+    fun eta(): String? = null
+}
+
+/** New messages seen in notifications (full version only); kept in memory, never saved. */
+interface Inbox {
+    fun supported(): Boolean = false
+    /** Unread messages as sentences ("WhatsApp from Amma: reached home"), oldest first; clears them. */
+    fun takeUnread(): List<String> = emptyList()
+}
+
+/** Turns Google Maps' notification text into spoken arrival info. Pure text, so it's testable. */
+object NavText {
+    private val hr = Regex("(\\d+)\\s*(?:hr|hrs|hour|hours|h)\\b", RegexOption.IGNORE_CASE)
+    private val min = Regex("(\\d+)\\s*(?:min|mins|minute|minutes)\\b", RegexOption.IGNORE_CASE)
+    private val dist = Regex("(\\d+(?:[.,]\\d+)?)\\s*(km|m|mi|ft)\\b", RegexOption.IGNORE_CASE)
+    private val clock = Regex("(\\d{1,2}:\\d{2}(?:\\s*[ap]\\.?m\\.?)?)", RegexOption.IGNORE_CASE)
+
+    /**
+     * [lines] are the notification's texts (title, text, sub-text…). Maps puts the distance to
+     * the next turn in the title and "12 min · 4.5 km · 10:42 ETA" in another line: we use the
+     * line that has minutes or an arrival time.
+     */
+    fun eta(lines: List<String>): String? {
+        val line = lines.firstOrNull { min.containsMatchIn(it) || hr.containsMatchIn(it) || it.contains("ETA", true) || it.contains("arriv", true) }
+            ?: return null
+        val parts = mutableListOf<String>()
+        val h = hr.find(line)?.groupValues?.get(1)?.toInt()
+        val m = min.find(line)?.groupValues?.get(1)?.toInt()
+        val time = listOfNotNull(
+            h?.let { if (it == 1) "1 hour" else "$it hours" },
+            m?.let { if (it == 1) "1 minute" else "$it minutes" },
+        ).joinToString(" and ")
+        if (time.isNotEmpty()) parts += time
+        dist.findAll(line).lastOrNull()?.let { d ->
+            val n = d.groupValues[1].replace(',', '.')
+            val unit = when (d.groupValues[2].lowercase()) { "km" -> "kilometres"; "m" -> "metres"; "mi" -> "miles"; else -> "feet" }
+            parts += "$n $unit"
+        }
+        val arrive = clock.find(line)?.groupValues?.get(1)?.replace(".", "")
+        val sb = StringBuilder()
+        if (parts.isNotEmpty()) sb.append("About ").append(parts.joinToString(", ")).append(" to go.")
+        if (arrive != null) sb.append(if (sb.isEmpty()) "" else " ").append("You'll reach around ").append(arrive.uppercase().replace("AM", "A M").replace("PM", "P M").trim()).append(".")
+        return sb.toString().ifEmpty { null }
+    }
 }
 
 /** What the voice service should listen for after the reply has been spoken. */
@@ -99,15 +146,56 @@ object ContactMatcher {
         return Result.Several(top.sortedBy { it.name.length }.take(3))
     }
 
+    /**
+     * Sound-alike key, so an offline guess like "i'm a" still finds "Amma" and "rahool" finds
+     * "Rahul": letters only, similar sounds merged, vowels made the same, doubles collapsed.
+     */
+    fun soundKey(s: String): String {
+        var t = norm(s).replace(" ", "").replace("'", "")
+        t = t.replace("ph", "f").replace("ck", "k").replace("q", "k").replace("x", "ks")
+            .replace("z", "s").replace("w", "v").replace("bh", "b").replace("dh", "d")
+            .replace("th", "t").replace("kh", "k").replace("gh", "g").replace("sh", "s").replace("ch", "c")
+            .replace("ee", "i").replace("oo", "u")
+        t = t.replace(Regex("[aeiouy]+"), "a").replace(Regex("(.)\\1+"), "$1")
+        if (t.length > 1 && t.endsWith("h")) t = t.dropLast(1)
+        return t
+    }
+
+    private fun distance(a: String, b: String): Int {
+        val d = Array(a.length + 1) { IntArray(b.length + 1) }
+        for (i in 0..a.length) d[i][0] = i
+        for (j in 0..b.length) d[0][j] = j
+        for (i in 1..a.length) for (j in 1..b.length) {
+            d[i][j] = minOf(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+        }
+        return d[a.length][b.length]
+    }
+
+    /** Best sound-alike contact for [query], or null if none is close enough. */
+    fun soundsLike(query: String, contacts: List<Contact>): Result {
+        val q = soundKey(query)
+        if (q.length < 2) return Result.None
+        val scored = contacts.groupBy { norm(it.name) }.map { it.value.first() }.mapNotNull { c ->
+            // Compare with the whole name and with the first name.
+            val keys = listOf(soundKey(c.name), soundKey(norm(c.name).split(" ").first()))
+            val best = keys.minOf { k -> distance(q, k).toDouble() / maxOf(q.length, k.length) }
+            if (best <= 0.34) c to best else null
+        }
+        if (scored.isEmpty()) return Result.None
+        val top = scored.minOf { it.second }
+        val tied = scored.filter { it.second == top }.map { it.first }
+        return if (tied.size == 1) Result.One(tied.first()) else Result.Several(tied.sortedBy { it.name.length }.take(3))
+    }
+
     /** The answer to "which one?": a name, part of a name, or "first/second/third". */
     fun choose(answer: String, options: List<Contact>): Contact? {
-        val a = norm(answer).removePrefix("call ").removePrefix("the ").trim()
+        val a = norm(CommandParser.nameFrom(answer)).removePrefix("the ").trim()
         val ordinals = listOf(
             setOf("first", "first one", "one", "1", "number one"),
             setOf("second", "second one", "two", "2", "number two"),
             setOf("third", "third one", "three", "3", "number three"),
         )
-        ordinals.forEachIndexed { i, words -> if (a in words) return options.getOrNull(i) }
+        ordinals.forEachIndexed { i, words -> if (a in words || a.removeSuffix(" one") in words) return options.getOrNull(i) }
         return when (val r = match(a, options)) {
             is Result.One -> r.contact
             is Result.Several -> r.options.firstOrNull { norm(it.name) == a }
@@ -128,6 +216,7 @@ class Assistant(
     private val clockMillis: () -> Long = { System.currentTimeMillis() },
     /** Saves a new wake word (the only thing Jarvis keeps, as a setting). */
     private val onWakeWordChange: (String) -> Unit = {},
+    private val inbox: Inbox = object : Inbox {},
 ) {
     private data class PendingCall(val contact: Contact, val askedAt: Long)
     private data class PendingChoice(val options: List<Contact>, val sim: Int?, val askedAt: Long)
@@ -191,6 +280,8 @@ class Assistant(
         Command.Time -> Reply("It's ${SimpleDateFormat("h:mm a", Locale.ENGLISH).format(now())}.")
         Command.Date -> Reply("Today is ${SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH).format(now())}.")
         Command.NextTurn -> nextTurn()
+        Command.Eta -> eta()
+        Command.ReadMessages -> readMessages()
         is Command.Call -> call(command)
         is Command.ChooseSim -> chooseSim(command.sim)
         Command.Cancel -> if (currentPending() != null || currentChoice() != null || wakeAskedAt != null) {
@@ -203,7 +294,7 @@ class Assistant(
         }
         Command.Help -> Reply(
             "You can say: next song, play music, pause music, volume up, call, " +
-                "what's the time, or when is the next turn. Or say Jarvis, then anything. " +
+                "what's the time, when is the next turn, how long to reach, read my messages. Or say Jarvis, then anything. " +
                 "Say stop to make me go quiet, and start to wake me up. " +
                 "To change my wake word, say change wake word."
         )
@@ -256,6 +347,21 @@ class Assistant(
         return Reply(turn)
     }
 
+    private fun eta(): Reply {
+        if (!navigation.supported()) return Reply("This version of Jarvis can't read Google Maps, so I can't tell the arrival time.")
+        if (!navigation.canReadNavigation()) return Reply("To read Google Maps, open Jarvis and turn on notification access.")
+        return Reply(navigation.eta() ?: "Google Maps isn't navigating right now.")
+    }
+
+    private fun readMessages(): Reply {
+        if (!inbox.supported()) return Reply("This version of Jarvis can't read your messages.")
+        val unread = inbox.takeUnread()
+        if (unread.isEmpty()) return Reply("No new messages.")
+        val shown = unread.takeLast(5)
+        val head = if (unread.size == 1) "" else "${unread.size} new messages. "
+        return Reply(head + shown.joinToString(" "))
+    }
+
     private fun call(cmd: Command.Call): Reply {
         pending = null
         choice = null
@@ -263,9 +369,12 @@ class Assistant(
         val contact = if (digits.matches(Regex("\\+?[0-9]{3,15}"))) {
             Contact(digits.chunked(1).joinToString(" "), digits)
         } else {
-            when (val r = ContactMatcher.match(cmd.target, phone.findContacts(cmd.target))) {
+            val target = CommandParser.nameFrom(cmd.target).ifEmpty { cmd.target }
+            val exact = ContactMatcher.match(target, phone.findContacts(target))
+            val r = if (exact == ContactMatcher.Result.None) ContactMatcher.soundsLike(target, phone.allContacts()) else exact
+            when (r) {
                 ContactMatcher.Result.None -> {
-                    val name = cmd.target.split(" ").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+                    val name = target.split(" ").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
                     return Reply("I couldn't find $name in your contacts. Who should I call?", listen = Listen.NAME)
                 }
                 is ContactMatcher.Result.Several -> {

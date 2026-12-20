@@ -31,7 +31,7 @@ object JarvisSession {
     fun wakeWordOnly(context: Context): Boolean =
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("wake_word_only", false)
 
-    /** Listen through a Bluetooth mic when one is connected (setting; off by default). */
+    /** Listen through a Bluetooth mic when one is connected (setting; on by default: works with the screen off and without internet). */
     fun useBluetoothMic(context: Context): Boolean =
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("bluetooth_mic", false)
 
@@ -40,12 +40,12 @@ object JarvisSession {
         onChange?.invoke()
     }
 
-    /** Use the built-in offline listener instead of the phone's recogniser (setting; off by default). */
+    /** Use the built-in offline listener instead of the phone's recogniser (setting; on by default: works with the screen off and without internet). */
     fun useOfflineListener(context: Context): Boolean =
-        context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("offline_listener", false)
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("offline_listener_v2", true)
 
     fun setUseOfflineListener(context: Context, on: Boolean) {
-        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("offline_listener", on).apply()
+        context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("offline_listener_v2", on).apply()
         onChange?.invoke()
     }
 
@@ -77,6 +77,7 @@ object JarvisSession {
             AndroidMedia(app),
             AndroidNavigation(app),
             onWakeWordChange = { setWakeWord(app, it) },
+            inbox = AndroidInbox(app),
         )
     }.also { assistant = it }
 

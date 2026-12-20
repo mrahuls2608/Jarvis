@@ -12,6 +12,10 @@ sealed class Command {
     object Time : Command()
     object Date : Command()
     object NextTurn : Command()
+    /** How long / how far to the destination. */
+    object Eta : Command()
+    /** Read out new messages (WhatsApp, SMS…). */
+    object ReadMessages : Command()
     data class Call(val target: String, val sim: Int? = null) : Command()
     data class ChooseSim(val sim: Int) : Command()
     object Cancel : Command()
@@ -91,12 +95,22 @@ object CommandParser {
         "^(?:go with |go on |go for |choose |select |take |pick |dial with |call with |call from |call on |use |using |on |via |with |from |through )?(?:the )?(?:$SIM_WORD\\s*(?:card\\s*)?(?:number\\s*)?)?($ONE|$TWO)(?: sim| one)?$"
     )
     private val callRegex = Regex(
-        "^(?:make a call to|make a call|place a call to|give a call to|call up|call to|call|phone|dial|ring)\\s+(.+)$"
+        "^(?:(?:please |can you |could you |will you |just )?(?:make a call to|make a call|place a call to|give a call to|give a ring to|call up|call to|calls|called|calling|call|kall|kal|cal|phone|dial|ring|connect me to|connect to|get me|talk to))\\s+(.+)$"
     )
     private val trailingSimRegex = Regex(
         "\\s+(?:on|using|with|from|via|through|by)\\s+(?:the\\s+)?$SIM_WORD\\s*($ONE|$TWO)$"
     )
     private val trailingSimRegex2 = Regex("\\s+$SIM_WORD\\s*($ONE|$TWO)$")
+
+    /** "calls amma", "call to amma please", "amma" -> "amma" (the answer to "Who should I call?"). */
+    fun nameFrom(raw: String): String {
+        var t = normalizeWake(raw)
+        callRegex.matchEntire(t)?.let { t = it.groupValues[1] }
+        t = t.replace(Regex("^(?:to |the |my )+"), "")
+            .replace(Regex("\\s+(?:please|now|na|ji please)$"), "")
+            .trim()
+        return t
+    }
 
     fun normalize(raw: String): String {
         var s = raw.lowercase()
@@ -256,14 +270,28 @@ object CommandParser {
         if (s.matches(Regex("(?:what|which|whats|what's)(?: is)? (?:song|this song|the song|playing|is playing|song is (?:this|playing)|this)(?: song)?|(?:what|which) song is (?:this|playing)|now playing|who is singing|whats playing|what's playing|song name|which song|what's this song|whats this song"))
         ) return Command.NowPlaying
 
+        // "How much time to reach", "when will I reach", "ETA", "how far is it", "how much more time".
+        if (s.matches(Regex(".*\\b(?:eta|arrival|arrive|arriving|reach|reaching|destination|remaining|left to go|to go)\\b.*")) &&
+            !s.matches(Regex(".*\\b(?:call|song|music)\\b.*")) ||
+            s.matches(Regex("(?:how (?:much|many) (?:more )?(?:time|minutes|kilometres|kilometers|km)|how long|how far)(?: (?:more|left|is it|still|now|will it take|does it take|to go))*"))
+        ) return Command.Eta
+
+        if (s.matches(Regex(".*\\b(?:read|any|new|check|who)\\b.*\\b(?:messages?|whatsapp|texts?|sms|messaged|texted)\\b.*")) ||
+            s in setOf("messages", "my messages", "whatsapp", "read it", "read message", "read messages")
+        ) return Command.ReadMessages
+
         if (Regex("\\bturn\\b").containsMatchIn(s) && Regex("\\b(?:next|when|where|which|how far)\\b").containsMatchIn(s) ||
-            s.matches(Regex(".*\\b(?:directions?|next instruction|where do i go|where should i go|how far(?: is it)?|next exit)\\b.*"))
+            s.matches(Regex(".*\\b(?:directions?|next instruction|where do i go|where should i go|next exit)\\b.*"))
         ) return Command.NextTurn
 
-        if (s.matches(Regex(".*\\b(?:what|whats|what's|tell me|say)\\b.*\\btime\\b.*")) || s in setOf("time", "the time", "time now", "current time"))
+        if (s.matches(Regex(".*\\b(?:what|whats|what's|tell me|say|check|know)\\b.*\\btime\\b.*")) && !s.contains("how much time") ||
+            s.matches(Regex("(?:the )?(?:time|time now|current time|time please|clock)"))
+        )
             return Command.Time
 
-        if (s.matches(Regex(".*\\b(?:what|whats|what's|tell me)\\b.*\\b(?:date|day)\\b.*")) || s in setOf("date", "today's date", "todays date"))
+        if (s.matches(Regex(".*\\b(?:what|whats|what's|tell me|which)\\b.*\\b(?:date|day|today)\\b.*")) ||
+            s in setOf("date", "today's date", "todays date", "today", "date please", "day today")
+        )
             return Command.Date
 
         return null

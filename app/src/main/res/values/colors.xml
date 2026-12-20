@@ -2,4 +2,33 @@
 <resources>
     <color name="navy">#0F2540</color>
     <color name="muted">#5B7290</color>
+    <color name="c_0a3d7a">#0A3D7A</color>
+    <color name="c_0a6cff">#0A6CFF</color>
+    <color name="c_0f2540">#0F2540</color>
+    <color name="c_1e9bf0">#1E9BF0</color>
+    <color name="c_331e9bf0">#331E9BF0</color>
+    <color name="c_40ffffff">#40FFFFFF</color>
+    <color name="c_55ff9eb5">#55FF9EB5</color>
+    <color name="c_80ffffff">#80FFFFFF</color>
+    <color name="c_8da2bc">#8DA2BC</color>
+    <color name="c_ccffffff">#CCFFFFFF</color>
+    <color name="c_f3f9ff">#F3F9FF</color>
+    <color name="c_ff0a6cff">#FF0A6CFF</color>
+    <color name="c_ff14182b">#FF14182B</color>
+    <color name="c_ff1e9bf0">#FF1E9BF0</color>
+    <color name="c_ff2ea8ff">#FF2EA8FF</color>
+    <color name="c_ff38bdf8">#FF38BDF8</color>
+    <color name="c_ff5db8ff">#FF5DB8FF</color>
+    <color name="c_ff7fcbff">#FF7FCBFF</color>
+    <color name="c_ffb9e2ff">#FFB9E2FF</color>
+    <color name="c_ffd6e8fb">#FFD6E8FB</color>
+    <color name="c_ffeef5ff">#FFEEF5FF</color>
+    <color name="c_ffeff6ff">#FFEFF6FF</color>
+    <color name="c_fff3f8ff">#FFF3F8FF</color>
+    <color name="c_fff3f9ff">#FFF3F9FF</color>
+    <color name="c_ffff4d5e">#FFFF4D5E</color>
+    <color name="c_ffff8a65">#FFFF8A65</color>
+    <color name="c_ffffff">#FFFFFF</color>
+    <color name="c_ffffffff">#FFFFFFFF</color>
+    <color name="on_accent">#FFFFFF</color>
 </resources>

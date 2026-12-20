@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="JarvisTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">@color/c_1e9bf0</item>
+        <item name="android:colorAccent">@color/c_0a6cff</item>
+        <item name="android:windowBackground">@drawable/sky_background</item>
+        <item name="android:statusBarColor">@color/c_1e9bf0</item>
+        <item name="android:navigationBarColor">@color/c_f3f9ff</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="SetupStep">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">8dp</item>
+        <item name="android:background">@drawable/step</item>
+        <item name="android:paddingStart">16dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:paddingTop">14dp</item>
+        <item name="android:paddingBottom">14dp</item>
+        <item name="android:textColor">@color/c_0f2540</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:defaultFocusHighlightEnabled">false</item>
+    </style>
+</resources>

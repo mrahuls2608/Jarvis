@@ -93,6 +93,31 @@ class CommandListener(
         }
     }
 
+    /**
+     * Listens once for anything (not just commands) — used for a contact name when the
+     * phone's recogniser can't run (screen off, no internet). Calls [onText] with what was
+     * heard, or "" if nothing within the time limit.
+     */
+    fun listenFreeOnce(onText: (String) -> Unit) {
+        val m = model ?: return onText("")
+        val free = runCatching { Recognizer(m, SAMPLE_RATE) }.getOrNull() ?: return onText("")
+        freeCallback = { text -> freeCallback = null; runCatching { free.close() }; onText(text) }
+        freeRec = free
+        start()
+        service?.paused = false
+    }
+
+    /** Stops a free listen early (time's up). */
+    fun cancelFree() {
+        val cb = freeCallback ?: return
+        val r = freeRec
+        freeRec = null
+        cb(r?.let { runCatching { JSONObject(it.finalResult).optString("text") }.getOrNull() }.orEmpty())
+    }
+
+    @Volatile private var freeRec: Recognizer? = null
+    @Volatile private var freeCallback: ((String) -> Unit)? = null
+
     /** Ignore the microphone for a moment (while Jarvis talks). */
     fun pause() {
         paused = true
@@ -125,25 +150,48 @@ class CommandListener(
         private var ns: NoiseSuppressor? = null
         private var agc: AutomaticGainControl? = null
 
-        @SuppressLint("MissingPermission")
         override fun start() {
-            val min = AudioRecord.getMinBufferSize(SAMPLE_RATE.toInt(), AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            val r = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, SAMPLE_RATE.toInt(),
-                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 8192) * 2)
-            if (r.state != AudioRecord.STATE_INITIALIZED) {
-                r.release()
-                throw IllegalStateException("microphone busy")
-            }
-            if (NoiseSuppressor.isAvailable()) ns = runCatching { NoiseSuppressor.create(r.audioSessionId)?.apply { enabled = true } }.getOrNull()
-            if (AutomaticGainControl.isAvailable()) agc = runCatching { AutomaticGainControl.create(r.audioSessionId)?.apply { enabled = true } }.getOrNull()
-            r.startRecording()
-            record = r
+            open()
             super.start()
+        }
+
+        /** Opens the mic with the current source; some phones give a silent mic on one source. */
+        @SuppressLint("MissingPermission")
+        private fun open() {
+            val min = AudioRecord.getMinBufferSize(SAMPLE_RATE.toInt(), AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            var lastError: Exception? = null
+            repeat(SOURCES.size) {
+                val src = SOURCES[sourceIndex % SOURCES.size]
+                try {
+                    val r = AudioRecord(src, SAMPLE_RATE.toInt(),
+                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 8192) * 2)
+                    if (r.state != AudioRecord.STATE_INITIALIZED) {
+                        r.release(); throw IllegalStateException("microphone busy")
+                    }
+                    if (NoiseSuppressor.isAvailable()) ns = runCatching { NoiseSuppressor.create(r.audioSessionId)?.apply { enabled = true } }.getOrNull()
+                    if (AutomaticGainControl.isAvailable()) agc = runCatching { AutomaticGainControl.create(r.audioSessionId)?.apply { enabled = true } }.getOrNull()
+                    r.startRecording()
+                    record = r
+                    return
+                } catch (e: Exception) {
+                    lastError = e
+                    sourceIndex++
+                }
+            }
+            throw lastError ?: IllegalStateException("microphone busy")
+        }
+
+        private fun close() {
+            runCatching { record?.stop() }
+            record?.release(); record = null
+            ns?.release(); agc?.release(); ns = null; agc = null
         }
 
         override fun run() {
             val buf = ShortArray(1600) // 0.1 s
             var wasPaused = false
+            var silentFor = 0
+            var switches = 0
             while (running) {
                 val r = record ?: break
                 val n = r.read(buf, 0, buf.size)
@@ -157,6 +205,45 @@ class CommandListener(
                     continue
                 }
                 if (wasPaused) { rec.reset(); wasPaused = false } // forget audio from while Jarvis spoke
+                // A real microphone always picks up a little noise. Pure zeros for 3 s means the
+                // phone is giving Jarvis a muted mic on this source: try the next source.
+                var any = false
+                for (i in 0 until n) if (buf[i].toInt() != 0) { any = true; break }
+                silentFor = if (any) 0 else silentFor + 1
+                if (silentFor >= 30) {
+                    silentFor = 0
+                    if (switches < SOURCES.size) {
+                        switches++
+                        sourceIndex++
+                        close()
+                        try { open() } catch (e: Exception) {
+                            running = false
+                            onProblem("I can't open the microphone (${e.message}).")
+                            break
+                        }
+                        continue
+                    } else if (switches == SOURCES.size) {
+                        switches++
+                        onProblem("The phone is giving Jarvis a silent microphone. Check that Jarvis has the Microphone permission set to \"Allow\", and that no other app (screen recorder, call) is using the mic.")
+                    }
+                }
+                // Listening for a name: use the free recogniser for this audio.
+                val free = freeRec
+                if (free != null) {
+                    try {
+                        if (free.acceptWaveForm(buf, n)) {
+                            val text = runCatching { JSONObject(free.result).optString("text") }.getOrNull().orEmpty().trim()
+                            if (text.isNotEmpty()) { freeRec = null; freeCallback?.invoke(text) }
+                        } else {
+                            runCatching { JSONObject(free.partialResult).optString("partial") }.getOrNull()
+                                ?.takeIf { it.isNotBlank() }?.let(onPartial)
+                        }
+                    } catch (e: Exception) {}
+                    var s2 = 0.0
+                    for (i in 0 until n) s2 += buf[i] * buf[i].toDouble()
+                    onLevel(((sqrt(if (n > 0) s2 / n else 0.0) - 300) / 3000).toFloat().coerceIn(0f, 1f))
+                    continue
+                }
                 var sum = 0.0
                 for (i in 0 until n) sum += buf[i] * buf[i].toDouble()
                 val rms = if (n > 0) sqrt(sum / n) else 0.0
@@ -187,9 +274,7 @@ class CommandListener(
         fun finish() {
             running = false
             runCatching { join(500) }
-            runCatching { record?.stop() }
-            record?.release(); record = null
-            ns?.release(); agc?.release()
+            close()
         }
     }
 
@@ -220,6 +305,14 @@ class CommandListener(
 
     companion object {
         private const val SAMPLE_RATE = 16000f
+        /** Mic sources to try, best for speech first. */
+        private val SOURCES = intArrayOf(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC,
+            MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+            MediaRecorder.AudioSource.CAMCORDER,
+        )
+        @Volatile private var sourceIndex = 0
         private const val ASSET_DIR = "model-en-us"
         @Volatile private var model: Model? = null
 
@@ -236,7 +329,7 @@ class CommandListener(
             val known = words.filter { it != "[unk]" }
             if (known.isEmpty()) return null
             val hadUnknown = known.size != words.size
-            if (hadUnknown && known.size == 1 && known[0] !in setOf("jarvis", "call", "cancel")) return null
+            if (hadUnknown && known.size == 1 && known[0] !in setOf("jarvis", "call", "cancel", "one", "two", "first", "second", "sim", "yes", "no")) return null
             val result = obj.optJSONArray("result")
             if (result != null && result.length() > 0) {
                 var sum = 0.0

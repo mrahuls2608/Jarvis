@@ -21,16 +21,31 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Jarvis"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/on_accent"
             android:textSize="24sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/themeButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="10dp"
+            android:background="@drawable/pill_glass"
+            android:contentDescription="Light or dark mode"
+            android:paddingStart="10dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="6dp"
+            android:text="◐ Auto"
+            android:textColor="@color/on_accent"
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/versionText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="10dp"
-            android:textColor="#CCFFFFFF"
+            android:textColor="@color/c_ccffffff"
             android:textSize="12sp" />
 
         <LinearLayout
@@ -56,7 +71,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:text="Sleeping"
-                android:textColor="#FFFFFF"
+                android:textColor="@color/on_accent"
                 android:textSize="14sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -96,7 +111,7 @@
                 android:layout_marginEnd="24dp"
                 android:gravity="center"
                 android:minHeight="30dp"
-                android:textColor="#0A3D7A"
+                android:textColor="@color/c_0a3d7a"
                 android:textSize="22sp"
                 android:textStyle="italic" />
 
@@ -152,7 +167,7 @@
                     android:layout_marginStart="12dp"
                     android:letterSpacing="0.08"
                     android:text="START"
-                    android:textColor="#FFFFFF"
+                    android:textColor="@color/on_accent"
                     android:textSize="30sp"
                     android:textStyle="bold" />
             </LinearLayout>
@@ -202,7 +217,7 @@
                         android:paddingTop="6dp"
                         android:paddingBottom="2dp"
                         android:text="✎  Change wake word"
-                        android:textColor="#0A6CFF"
+                        android:textColor="@color/c_0a6cff"
                         android:textSize="14sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -412,7 +427,7 @@
             android:paddingStart="18dp"
             android:paddingEnd="18dp"
             android:textColor="@color/navy"
-            android:textColorHint="#8DA2BC"
+            android:textColorHint="@color/c_8da2bc"
             android:textSize="16sp" />
 
         <ImageButton

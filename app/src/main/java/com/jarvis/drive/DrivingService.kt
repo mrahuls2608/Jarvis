@@ -63,6 +63,10 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         audio = getSystemService(AudioManager::class.java)
         bluetooth = BluetoothMic(audio)
         startInForeground()
+        // Keep the CPU awake while driving mode is on, so listening carries on with the screen off.
+        wakeLock = getSystemService(android.os.PowerManager::class.java)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "jarvis:driving")
+            .apply { setReferenceCounted(false); acquire(6 * 60 * 60 * 1000L) }
         isRunning = true
         JarvisSession.setState(JarvisState.THINKING)
         commands = CommandListener(this,
@@ -89,6 +93,16 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         tts = if (hasGoogle) TextToSpeech(this, this, google) else TextToSpeech(this, this)
         if (JarvisSession.useBluetoothMic(this)) bluetooth.connect()
         handler.postDelayed(watchdog, 2000)
+        // Full version: say who messaged you (not the message itself until you ask).
+        JarvisNotificationListener.onNewMessage = { sentence -> handler.post { announceMessage(sentence) } }
+    }
+
+    private fun announceMessage(sentence: String) {
+        if (stopping || standby || inCall()) return
+        val who = sentence.substringBefore(":")
+        if (mode == Mode.COMMANDS) {
+            say(Reply("New $who. Say read messages to hear it."))
+        } else JarvisSession.hint("New $who. Say “read messages”.")
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -106,7 +120,11 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         stopping = true
         isRunning = false
         handler.removeCallbacksAndMessages(null)
+        JarvisNotificationListener.onNewMessage = null
+        JarvisNotificationListener.forgetMessages()
         commands.destroy()
+        runCatching { wakeLock?.release() }
+        wakeLock = null
         oneShot?.destroy()
         oneShot = null
         tts?.stop()
@@ -125,11 +143,21 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     // ---------- Start-up ----------
 
     private var greeted = false
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+
+    private fun screenOn() = getSystemService(android.os.PowerManager::class.java).isInteractive
+
+    private fun online(): Boolean {
+        val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
     /** True while the offline listener (not the phone's recogniser) is the one listening. */
     private var offlineActive = false
 
     /** Offline listener if it's ready and either you chose it or music is playing. */
-    private fun wantOffline() = modelReady && (JarvisSession.useOfflineListener(this) || musicPlaying)
+    private fun wantOffline() = modelReady &&
+        (JarvisSession.useOfflineListener(this) || musicPlaying || !screenOn() || !online())
 
     /**
      * Music is (or was just) playing. Sticky on purpose: the phone's recogniser pauses music while
@@ -383,11 +411,19 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
     /** One accurate listen with the phone's recogniser: a name, a choice, or anything after "Jarvis". */
     private fun listenOnce(kind: Listen) {
         if (stopping) return
+        // Names and free answers: the phone's recogniser is best, but it can't run with the
+        // screen off and needs offline English without internet. Then use the offline one.
+        if (kind != Listen.COMMANDS && modelReady && (!screenOn() || (!online() && offlineEnglishMissing))) {
+            listenFree(kind)
+            return
+        }
+        preferOffline = !online()
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             say(Reply("I need the Google app for that. Please install or enable it."))
             return
         }
         mode = Mode.ONE_SHOT
+        oneShotKind = kind
         commands.release() // free the microphone
         JarvisSession.setState(JarvisState.HEARING)
         updateNotification("Listening…")
@@ -410,7 +446,17 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
                     val transient = error == 11 || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
                         error == SpeechRecognizer.ERROR_CLIENT
                     // Offline English not downloaded: quietly switch to normal recognition and retry.
-                    if (offlineMissing) preferOffline = false
+                    if (offlineMissing) { offlineEnglishMissing = true; preferOffline = false }
+                    // No internet and no offline English, or anything else went wrong while
+                    // waiting for a name: fall back to the offline listener instead of giving up.
+                    if (kind != Listen.COMMANDS && modelReady && !transient &&
+                        (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
+                            error == SpeechRecognizer.ERROR_SERVER || error == SpeechRecognizer.ERROR_AUDIO ||
+                            error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS || (offlineMissing && !online()))
+                    ) {
+                        listenFree(kind)
+                        return@post
+                    }
                     if (!offlineMissing && !transient && error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                         reportProblem("The phone's speech recogniser failed (${recognizerError(error)}).")
                     }
@@ -484,7 +530,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             Listen.NAME -> {
                 // A bare name is a call; "cancel" etc. still work.
                 assistant.understand(heard)?.takeIf { it.second !is Command.ChooseSim }
-                    ?: (heard.first() to Command.Call(heard.first().lowercase().removePrefix("call ").trim()))
+                    ?: (heard.first() to Command.Call(CommandParser.nameFrom(heard.first()).ifEmpty { heard.first() }))
             }
             else -> assistant.understand(heard)
         }
@@ -508,6 +554,28 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         }
         JarvisSession.add(true, understood.first.replaceFirstChar { it.uppercase() })
         run(understood.second)
+    }
+
+    private var offlineEnglishMissing = false
+    private var oneShotKind = Listen.COMMANDS
+
+    /** Offline, any words: for a name / choice when the phone's recogniser can't be used. */
+    private fun listenFree(kind: Listen) {
+        cancelOneShot()
+        mode = Mode.ONE_SHOT
+        offlineActive = true
+        JarvisSession.setState(JarvisState.HEARING)
+        updateNotification("Listening…")
+        val timeout = Runnable { commands.cancelFree() }
+        commands.listenFreeOnce { text ->
+            handler.post {
+                handler.removeCallbacks(timeout)
+                if (mode != Mode.ONE_SHOT) return@post
+                if (text.isNotBlank()) JarvisSession.live(text)
+                onOneShotResult(kind, if (text.isBlank()) emptyList() else listOf(text))
+            }
+        }
+        handler.postDelayed(timeout, 7000)
     }
 
     private var earlyWords = ""
@@ -608,6 +676,11 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             if (offlineActive && mode == Mode.COMMANDS && !call && !wantOffline()) {
                 if (++musicOffTicks >= 2) { musicOffTicks = 0; commands.release(); listenForCommands() }
             } else musicOffTicks = 0
+            // Screen turned off or internet lost while the phone's recogniser listens for
+            // commands: switch to the offline listener, which keeps working.
+            if (!offlineActive && mode == Mode.ONE_SHOT && oneShotKind == Listen.COMMANDS && !call && wantOffline()) {
+                cancelOneShot(); listenForCommands()
+            }
             if (mode == Mode.SPEAKING && afterSpeech.isEmpty()) mode = Mode.COMMANDS
             handler.postDelayed(this, 2000)
         }

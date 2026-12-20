@@ -391,4 +391,47 @@ class AssistantTest {
         assertFalse(CommandParser.canActEarly("increase"))
         assertTrue(CommandParser.canActEarly("next song"))
     }
+
+    @Test fun callWordsAreStripped() {
+        assertEquals("amma", CommandParser.nameFrom("calls amma"))
+        assertEquals("amma", CommandParser.nameFrom("call to amma please"))
+        assertEquals("amma", CommandParser.nameFrom("Amma"))
+        assertEquals(Command.Call("amma"), CommandParser.parse("calls amma"))
+        assertEquals(Command.Call("amma"), CommandParser.parse("please call amma"))
+    }
+
+    @Test fun fromSimOne() {
+        for (t in listOf("from sim1", "from sim 1", "from SIM one", "sim one", "use sim 1", "via sim one", "one", "first one")) {
+            assertEquals(t, 1, CommandParser.simAnswer(t))
+        }
+        for (t in listOf("from sim2", "sim two", "second", "use sim to")) assertEquals(t, 2, CommandParser.simAnswer(t))
+    }
+
+    @Test fun soundAlikeNames() {
+        val all = listOf(Contact("Amma", "1"), Contact("Rahul Kumar", "2"), Contact("Papa", "3"))
+        assertEquals(ContactMatcher.Result.One(all[0]), ContactMatcher.soundsLike("i'm a", all))
+        assertEquals(ContactMatcher.Result.One(all[1]), ContactMatcher.soundsLike("rahool", all))
+        assertEquals(ContactMatcher.Result.One(all[2]), ContactMatcher.soundsLike("pappa", all))
+        assertEquals(ContactMatcher.Result.None, ContactMatcher.soundsLike("weather", all))
+    }
+
+    @Test fun etaAndMessagesCommands() {
+        for (t in listOf("how much time to reach", "how long to reach", "when will I reach", "what's the ETA",
+                "how much more time", "how far is it", "how much time left")) {
+            assertEquals(t, Command.Eta, CommandParser.parse(t))
+        }
+        for (t in listOf("read my messages", "any new messages", "who messaged me", "read whatsapp")) {
+            assertEquals(t, Command.ReadMessages, CommandParser.parse(t))
+        }
+        assertEquals(Command.Time, CommandParser.parse("what time is it now"))
+        assertEquals(Command.Date, CommandParser.parse("which day is today"))
+    }
+
+    @Test fun etaFromMaps() {
+        assertEquals("About 12 minutes, 4.5 kilometres to go. You'll reach around 10:42.",
+            NavText.eta(listOf("300 m", "Turn left onto MG Road", "12 min · 4.5 km · 10:42 ETA")))
+        assertEquals("About 1 hour and 5 minutes, 62 kilometres to go. You'll reach around 6:30 P M.",
+            NavText.eta(listOf("1 hr 5 min (62 km) · Arrive 6:30 pm")))
+        assertNull(NavText.eta(listOf("300 m", "Turn left onto MG Road")))
+    }
 }
