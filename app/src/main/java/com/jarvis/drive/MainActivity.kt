@@ -68,6 +68,7 @@ class MainActivity : Activity() {
             add(Manifest.permission.READ_CONTACTS)
             add(Manifest.permission.CALL_PHONE)
             add(Manifest.permission.READ_PHONE_STATE)
+            add(Manifest.permission.READ_CALENDAR)
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         }.toTypedArray()
 
@@ -160,6 +161,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        JarvisSession.appVisible = true
         JarvisSession.onChange = { render(); refreshSetup(); findViewById<TextView>(R.id.versionText).text = versionLabel() }
         JarvisSession.onLevel = { face.setLevel(it); wave.setLevel(it) }
         renderedCount = -1
@@ -169,6 +171,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        JarvisSession.appVisible = false
         JarvisSession.onChange = null
         JarvisSession.onLevel = null
         super.onPause()
@@ -600,6 +603,7 @@ class MainActivity : Activity() {
             appendLine("Offline listener: " + Diag.model)
             appendLine("Microphone: " + if (running) Diag.micLevel() else "—")
             appendLine("Mic permission: $mic")
+            appendLine("Calendar: " + if (checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED) "Allowed ✓" else "NOT allowed (needed for “what's on my calendar”)")
             appendLine("Battery: $battery")
             appendLine("Voice: " + Diag.voice)
             appendLine("Last heard: " + Diag.lastHeard)

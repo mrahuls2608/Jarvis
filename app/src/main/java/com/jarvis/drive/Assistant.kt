@@ -84,6 +84,22 @@ object NavText {
     }
 }
 
+/** One calendar event (from the phone's calendars, e.g. your synced Google Calendar). */
+data class Event(val title: String, val start: Long, val end: Long, val allDay: Boolean)
+
+/** Reads the calendars on the phone. Nothing is copied or kept. */
+interface Agenda {
+    fun hasAccess(): Boolean = false
+    /** Events that overlap [from, to), sorted by start. */
+    fun events(from: Long, to: Long): List<Event> = emptyList()
+}
+
+/** Starts Google Maps navigation. */
+interface Places {
+    /** True if Maps opened; false if Jarvis had to show a "tap to start" notification instead. */
+    fun navigate(place: String): Boolean = false
+}
+
 /** What the voice service should listen for after the reply has been spoken. */
 enum class Listen {
     /** The always-on offline command listener. */
@@ -94,6 +110,8 @@ enum class Listen {
     CHOICE,
     /** Anything (after "Jarvis"). */
     ANYTHING,
+    /** A place to navigate to. */
+    PLACE,
 }
 
 /**
@@ -221,6 +239,8 @@ class Assistant(
     /** Saves a new wake word (the only thing Jarvis keeps, as a setting). */
     private val onWakeWordChange: (String) -> Unit = {},
     private val inbox: Inbox = object : Inbox {},
+    private val agenda: Agenda = object : Agenda {},
+    private val places: Places = object : Places {},
 ) {
     private data class PendingCall(val contact: Contact, val askedAt: Long)
     private data class PendingChoice(val options: List<Contact>, val sim: Int?, val askedAt: Long)
@@ -287,6 +307,9 @@ class Assistant(
         Command.Date -> Reply("Today is ${SimpleDateFormat("EEEE, d MMMM", Locale.ENGLISH).format(now())}.")
         Command.NextTurn -> nextTurn()
         Command.Eta -> eta()
+        is Command.Agenda -> agendaFor(command.day)
+        Command.NextEvent -> nextEvent()
+        is Command.Navigate -> navigate(command.place)
         Command.ReadMessages -> readMessages()
         is Command.Call -> call(command)
         is Command.ChooseSim -> chooseSim(command.sim)
@@ -300,7 +323,7 @@ class Assistant(
         }
         Command.Help -> Reply(
             "You can say: next song, play music, pause music, volume up, call, " +
-                "what's the time, when is the next turn, how long to reach, read my messages. Or say Jarvis, then anything. " +
+                "what's the time, what's on my calendar today, my next meeting, navigate home, when is the next turn, how long to reach, read my messages. Or say Jarvis, then anything. " +
                 "Say stop to make me go quiet, and start to wake me up. " +
                 "To change my wake word, say change wake word."
         )
@@ -351,6 +374,62 @@ class Assistant(
         }
         val turn = navigation.nextTurn() ?: return Reply("Google Maps isn't giving directions right now.")
         return Reply(turn)
+    }
+
+    private fun spokenTime(t: Long): String {
+        val s = SimpleDateFormat("h:mm a", Locale.ENGLISH).format(Date(t)).replace(":00 ", " ")
+        return s.replace("AM", "A M").replace("PM", "P M")
+    }
+
+    private fun dayStart(offset: Int): Long {
+        val c = java.util.Calendar.getInstance()
+        c.time = now()
+        c.set(java.util.Calendar.HOUR_OF_DAY, 0); c.set(java.util.Calendar.MINUTE, 0)
+        c.set(java.util.Calendar.SECOND, 0); c.set(java.util.Calendar.MILLISECOND, 0)
+        c.add(java.util.Calendar.DAY_OF_MONTH, offset)
+        return c.timeInMillis
+    }
+
+    private fun agendaFor(day: Int): Reply {
+        if (!agenda.hasAccess()) return Reply("I need calendar access. Open Jarvis and allow Calendar.")
+        val from = dayStart(day)
+        val events = agenda.events(from, dayStart(day + 1))
+        val whenSaid = if (day == 0) "today" else "tomorrow"
+        if (events.isEmpty()) return Reply("Nothing on your calendar $whenSaid.")
+        val head = if (events.size == 1) "You have one event $whenSaid." else "You have ${events.size} events $whenSaid."
+        val list = events.take(6).joinToString(" ") { e ->
+            if (e.allDay) "All day: ${e.title}." else "${spokenTime(e.start)}: ${e.title}."
+        }
+        val more = if (events.size > 6) " And ${events.size - 6} more." else ""
+        return Reply("$head $list$more")
+    }
+
+    private fun nextEvent(): Reply {
+        if (!agenda.hasAccess()) return Reply("I need calendar access. Open Jarvis and allow Calendar.")
+        val t = now().time
+        val e = agenda.events(t, t + 7L * 24 * 3600 * 1000).firstOrNull { !it.allDay && it.start >= t - 60_000 }
+            ?: return Reply("No events in the next 7 days.")
+        val mins = ((e.start - t) / 60_000).coerceAtLeast(0)
+        val inHow = when {
+            mins < 1 -> "starting now"
+            mins < 60 -> "in $mins minutes"
+            mins < 180 -> "in ${mins / 60} hour${if (mins / 60 > 1) "s" else ""}" + (if (mins % 60 > 0) " ${mins % 60} minutes" else "")
+            else -> null
+        }
+        val day = when {
+            e.start < dayStart(1) -> ""
+            e.start < dayStart(2) -> " tomorrow"
+            else -> " on " + SimpleDateFormat("EEEE", Locale.ENGLISH).format(Date(e.start))
+        }
+        return Reply("Your next event is ${e.title}$day at ${spokenTime(e.start)}" + (inHow?.let { ", $it." } ?: "."))
+    }
+
+    private fun navigate(place: String?): Reply {
+        val p = place?.trim().orEmpty()
+        if (p.isEmpty()) return Reply("Where to?", listen = Listen.PLACE)
+        val spoken = if (p == "home" || p == "work" || p == "office") p else p.split(" ").joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }
+        return if (places.navigate(p)) Reply("Starting navigation to $spoken.")
+        else Reply("Tap the notification to start navigation to $spoken.")
     }
 
     private fun volumeSaid(what: String): String =

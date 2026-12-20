@@ -445,4 +445,41 @@ class AssistantTest {
         assertEquals(Command.VolumeUp, CommandParser.parse("volume up"))
         assertEquals(Command.VolumeDown, CommandParser.parse("volume down"))
     }
+
+    @Test fun calendarAndNavigationPhrases() {
+        assertEquals(Command.Agenda(0), CommandParser.parse("what's on my calendar today"))
+        assertEquals(Command.Agenda(0), CommandParser.parse("what events do I have today"))
+        assertEquals(Command.Agenda(1), CommandParser.parse("any meetings tomorrow"))
+        assertEquals(Command.Agenda(0), CommandParser.parse("what do I have today"))
+        assertEquals(Command.NextEvent, CommandParser.parse("when is my next meeting"))
+        assertEquals(Command.Navigate("home"), CommandParser.parse("navigate home"))
+        assertEquals(Command.Navigate("home"), CommandParser.parse("take me home"))
+        assertEquals(Command.Navigate("office"), CommandParser.parse("navigate to my office"))
+        assertEquals(Command.Navigate("phoenix mall"), CommandParser.parse("take me to Phoenix Mall"))
+        assertEquals(Command.Navigate(null), CommandParser.parse("navigate"))
+        assertEquals(Command.Call("amma"), CommandParser.parse("call amma"))
+        assertEquals(Command.NextSong, CommandParser.parse("next song"))
+    }
+
+    @Test fun agendaReply() {
+        val cal = java.util.Calendar.getInstance().apply { set(2026, 11, 16, 8, 0, 0); set(java.util.Calendar.MILLISECOND, 0) }
+        val t0 = cal.timeInMillis
+        val h = 3600_000L
+        val agenda = object : Agenda {
+            override fun hasAccess() = true
+            override fun events(from: Long, to: Long) = listOf(
+                Event("Standup", t0 + 2 * h, t0 + 2 * h + 900_000, false),
+                Event("Dentist", t0 + 6 * h + 1800_000, t0 + 7 * h, false),
+            ).filter { it.start in from until to }
+        }
+        var opened: String? = null
+        val places = object : Places { override fun navigate(place: String): Boolean { opened = place; return true } }
+        val j = Assistant(phone, media, nav, now = { java.util.Date(t0) }, agenda = agenda, places = places)
+        assertEquals("You have 2 events today. 10 A M: Standup. 2:30 P M: Dentist.", j.handle(listOf("what's on my calendar today"))!!.speech)
+        assertEquals("Nothing on your calendar tomorrow.", j.handle(listOf("any meetings tomorrow"))!!.speech)
+        assertEquals("Your next event is Standup at 10 A M, in 2 hours.", j.handle(listOf("next meeting"))!!.speech)
+        assertEquals("Starting navigation to home.", j.handle(listOf("navigate home"))!!.speech)
+        assertEquals("home", opened)
+        assertEquals(Listen.PLACE, j.handle(listOf("navigate"))!!.listen)
+    }
 }

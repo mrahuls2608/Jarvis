@@ -221,3 +221,81 @@ class AndroidInbox(private val context: Context) : Inbox {
     override fun supported() = BuildConfig.NOTIFICATION_ACCESS && JarvisNotificationListener.isEnabled(context)
     override fun takeUnread(): List<String> = JarvisNotificationListener.takeUnread()
 }
+
+/**
+ * Reads the calendars synced to this phone (your Google Calendar included) — no sign-in,
+ * works offline. Reads only when you ask; nothing is copied or kept.
+ */
+class AndroidAgenda(private val context: Context) : Agenda {
+    override fun hasAccess() =
+        context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+    override fun events(from: Long, to: Long): List<Event> {
+        if (!hasAccess()) return emptyList()
+        val out = mutableListOf<Event>()
+        val uri = android.provider.CalendarContract.Instances.CONTENT_URI.buildUpon().let {
+            android.content.ContentUris.appendId(it, from)
+            android.content.ContentUris.appendId(it, to)
+            it.build()
+        }
+        val projection = arrayOf(
+            android.provider.CalendarContract.Instances.TITLE,
+            android.provider.CalendarContract.Instances.BEGIN,
+            android.provider.CalendarContract.Instances.END,
+            android.provider.CalendarContract.Instances.ALL_DAY,
+        )
+        val visible = "${android.provider.CalendarContract.Instances.VISIBLE} = 1 AND " +
+            "${android.provider.CalendarContract.Instances.STATUS} != ${android.provider.CalendarContract.Instances.STATUS_CANCELED}"
+        try {
+            context.contentResolver.query(uri, projection, visible, null,
+                "${android.provider.CalendarContract.Instances.BEGIN} ASC")?.use { c ->
+                while (c.moveToNext()) {
+                    val title = c.getString(0)?.takeIf { it.isNotBlank() } ?: "Busy"
+                    var start = c.getLong(1)
+                    var end = c.getLong(2)
+                    val allDay = c.getInt(3) == 1
+                    if (allDay) {
+                        // All-day events are stored in UTC midnight; move them to local midnight.
+                        val tz = java.util.TimeZone.getDefault()
+                        start -= tz.getOffset(start); end -= tz.getOffset(end)
+                        if (end <= from || start >= to) continue
+                    }
+                    out += Event(title, start, end, allDay)
+                }
+            }
+        } catch (e: SecurityException) {
+            return emptyList()
+        }
+        return out.sortedWith(compareBy({ !it.allDay }, { it.start })).distinctBy { it.title to it.start }
+    }
+}
+
+/** Starts turn-by-turn navigation in Google Maps. */
+class AndroidPlaces(private val context: Context) : Places {
+    override fun navigate(place: String): Boolean {
+        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW,
+            Uri.parse("google.navigation:q=" + Uri.encode(place))).apply {
+            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            val maps = "com.google.android.apps.maps"
+            if (runCatching { context.packageManager.getPackageInfo(maps, 0) }.isSuccess) setPackage(maps)
+        }
+        // Android lets an app open another app only while it's on screen. Otherwise: a notification to tap.
+        if (JarvisSession.appVisible) {
+            if (runCatching { context.startActivity(intent) }.isSuccess) return true
+        }
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        nm.createNotificationChannel(android.app.NotificationChannel("nav", "Start navigation",
+            android.app.NotificationManager.IMPORTANCE_HIGH))
+        val pi = android.app.PendingIntent.getActivity(context, 7, intent,
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = android.app.Notification.Builder(context, "nav")
+            .setSmallIcon(R.drawable.ic_navigation)
+            .setContentTitle("Tap to start navigation")
+            .setContentText(place.replaceFirstChar { it.uppercase() })
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(7, n) }
+        return false
+    }
+}

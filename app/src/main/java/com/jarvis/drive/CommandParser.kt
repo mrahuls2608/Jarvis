@@ -16,6 +16,11 @@ sealed class Command {
     object NextTurn : Command()
     /** How long / how far to the destination. */
     object Eta : Command()
+    /** Today's (0) or tomorrow's (1) events. */
+    data class Agenda(val day: Int) : Command()
+    object NextEvent : Command()
+    /** Start Google Maps navigation; null = ask where. */
+    data class Navigate(val place: String?) : Command()
     /** Read out new messages (WhatsApp, SMS…). */
     object ReadMessages : Command()
     data class Call(val target: String, val sim: Int? = null) : Command()
@@ -104,6 +109,18 @@ object CommandParser {
     )
     private val trailingSimRegex2 = Regex("\\s+$SIM_WORD\\s*($ONE|$TWO)$")
 
+    /** "to the airport please" -> "airport"; "my home" / "house" -> "home"; "my office" -> "office". */
+    fun placeFrom(raw: String): String {
+        var t = normalizeWake(raw)
+        Regex("^(?:navigate|take me|directions|drive me|go)(?: to)? ").find(t)?.let { t = t.substring(it.range.last + 1) }
+        t = t.replace(Regex("^(?:to |the |my )+"), "").replace(Regex("\\s+(?:please|now)$"), "").trim()
+        return when (t) {
+            "house", "home", "my house", "my place" -> "home"
+            "office", "my office", "work", "workplace" -> t.removePrefix("my ").let { if (it == "workplace") "work" else it }
+            else -> t
+        }
+    }
+
     /** "calls amma", "call to amma please", "amma" -> "amma" (the answer to "Who should I call?"). */
     fun nameFrom(raw: String): String {
         var t = normalizeWake(raw)
@@ -177,7 +194,7 @@ object CommandParser {
      * without waiting for you to go silent. Not names, and nothing that stops or renames Jarvis.
      */
     fun canActEarly(raw: String): Boolean = normalize(raw).split(" ").size >= 2 && when (val c = parseExact(raw)) {
-        null, is Command.Call, Command.AskWhoToCall, Command.Wake, is Command.SetWakeWord,
+        null, is Command.Call, Command.AskWhoToCall, is Command.Navigate, is Command.Agenda, Command.Wake, is Command.SetWakeWord,
         Command.Standby, Command.Resume, Command.StopDrivingMode, Command.Help -> false
         else -> true
     }
@@ -285,6 +302,22 @@ object CommandParser {
 
         if (s.matches(Regex("(?:what|which|whats|what's)(?: is)? (?:song|this song|the song|playing|is playing|song is (?:this|playing)|this)(?: song)?|(?:what|which) song is (?:this|playing)|now playing|who is singing|whats playing|what's playing|song name|which song|what's this song|whats this song"))
         ) return Command.NowPlaying
+
+        // Calendar: "what's on my calendar today", "any meetings tomorrow", "my next meeting".
+        if (s.matches(Regex("(?:when is |what is |what's |whats )?(?:my |the )?next (?:meeting|event|appointment|call on my calendar)(?: .*)?")))
+            return Command.NextEvent
+        if (s.matches(Regex(".*\\b(?:calendar|events?|meetings?|schedule|agenda|appointments?)\\b.*")) &&
+            !s.matches(Regex("^(?:call|dial|phone|ring) .*")) ||
+            s.matches(Regex("(?:what's|whats|what is|what do i have|anything) on (?:for )?(?:today|tomorrow)|what do i have (?:today|tomorrow)|am i free (?:today|tomorrow)"))
+        ) return Command.Agenda(if (Regex("\\btomorrow\\b").containsMatchIn(s)) 1 else 0)
+
+        // Navigation: "navigate home", "take me to Phoenix Mall", "directions to office", "go home".
+        Regex("^(?:please )?(?:navigate|start navigation|take me|route me|drive me|(?:(?:give|get) me )?(?:directions|navigation|the way) to)(?: to)?(?: (.+))?$").matchEntire(s)?.let {
+            return Command.Navigate(placeFrom(it.groupValues[1]).ifEmpty { null })
+        }
+        if (s in setOf("go home", "go to home", "go to office", "go to work", "lets go home", "let's go home", "take me home")) {
+            return Command.Navigate(placeFrom(s.substringAfter("go ").removePrefix("to ").removePrefix("home").ifEmpty { "home" }))
+        }
 
         // "How much time to reach", "when will I reach", "ETA", "how far is it", "how much more time".
         if (s.matches(Regex(".*\\b(?:eta|arrival|arrive|arriving|reach|reaching|destination|remaining|left to go|to go)\\b.*")) &&

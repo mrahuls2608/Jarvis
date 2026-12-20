@@ -24,6 +24,9 @@ object JarvisSession {
     /** The phone has no usable text-to-speech voice (setup card offers to install one). */
     @Volatile var voiceMissing = false
 
+    /** Jarvis's screen is showing (Android lets it open Maps only then). */
+    @Volatile var appVisible = false
+
     /**
      * "Only when I say Jarvis": ignore everything that doesn't start with "Jarvis".
      * This on/off switch is the one thing Jarvis remembers (it's a setting, not your data).
@@ -78,6 +81,8 @@ object JarvisSession {
             AndroidNavigation(app),
             onWakeWordChange = { setWakeWord(app, it) },
             inbox = AndroidInbox(app),
+            agenda = AndroidAgenda(app),
+            places = AndroidPlaces(app),
         )
     }.also { assistant = it }
 

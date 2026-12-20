@@ -584,6 +584,11 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
                 assistant.understand(heard)?.takeIf { it.second !is Command.ChooseSim }
                     ?: (heard.first() to Command.Call(CommandParser.nameFrom(heard.first()).ifEmpty { heard.first() }))
             }
+            Listen.PLACE -> {
+                // "Where to?": whatever you say is the place (unless it's "cancel").
+                assistant.understand(heard)?.takeIf { it.second == Command.Cancel || it.second is Command.Navigate }
+                    ?: (heard.first() to Command.Navigate(CommandParser.placeFrom(heard.first()).ifEmpty { heard.first() }))
+            }
             else -> assistant.understand(heard)
         }
         if (understood == null) {
