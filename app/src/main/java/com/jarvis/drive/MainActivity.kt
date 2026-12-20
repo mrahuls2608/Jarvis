@@ -175,9 +175,10 @@ class MainActivity : Activity() {
 
     /** Long-press the app icon -> "Start driving": starts listening straight away. */
     private fun handleShortcut(intent: Intent?) {
-        if (intent?.action == ACTION_START_DRIVING && !DrivingService.isRunning) {
-            intent.action = null
-            toggleDrivingMode()
+        if (intent?.action == ACTION_START_DRIVING) {
+            // Handled once: don't repeat it when the screen is rebuilt (e.g. dark mode).
+            setIntent(Intent(intent).setAction(null))
+            startDrivingMode() // start only, never stop
         }
     }
 
@@ -229,6 +230,11 @@ class MainActivity : Activity() {
             startService(Intent(this, DrivingService::class.java).setAction(DrivingService.ACTION_STOP))
             return
         }
+        startDrivingMode()
+    }
+
+    private fun startDrivingMode() {
+        if (DrivingService.isRunning) return
         if (Manifest.permission.RECORD_AUDIO in missingPermissions()) {
             requestPermissions(runtimePermissions, REQ_START)
             return
