@@ -13,8 +13,8 @@ android {
         applicationId = "com.jarvis.drive"
         minSdk = 26
         targetSdk = 34
-        versionCode = 24
-        versionName = "5.2"
+        versionCode = 25
+        versionName = "5.3"
     }
 
     // A permanent key (stored as a GitHub secret) lets new versions install over old ones.
