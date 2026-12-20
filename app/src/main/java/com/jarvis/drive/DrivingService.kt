@@ -413,7 +413,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
         if (stopping) return
         // Names and free answers: the phone's recogniser is best, but it can't run with the
         // screen off and needs offline English without internet. Then use the offline one.
-        if (kind != Listen.COMMANDS && modelReady && (!screenOn() || (!online() && offlineEnglishMissing))) {
+        if (kind != Listen.COMMANDS && modelReady && !online() && offlineEnglishMissing) {
             listenFree(kind)
             return
         }
@@ -452,7 +452,8 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
                     if (kind != Listen.COMMANDS && modelReady && !transient &&
                         (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ||
                             error == SpeechRecognizer.ERROR_SERVER || error == SpeechRecognizer.ERROR_AUDIO ||
-                            error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS || (offlineMissing && !online()))
+                            error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS || (offlineMissing && !online()) ||
+                            !screenOn())
                     ) {
                         listenFree(kind)
                         return@post

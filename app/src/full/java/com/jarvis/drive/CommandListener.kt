@@ -66,6 +66,7 @@ class CommandListener(
         // Add your own wake word, so the offline listener can hear it too.
         val wake = CommandParser.wakeWord
         if (wake != "jarvis") { base.put(wake); base.put("hey $wake"); base.put("$wake wake up") }
+        phrases = (0 until base.length()).map { base.getString(it) }.toSet()
         recognizer = Recognizer(m, SAMPLE_RATE, base.toString()).apply { setWords(true) }
     }
 
@@ -315,6 +316,8 @@ class CommandListener(
         @Volatile private var sourceIndex = 0
         private const val ASSET_DIR = "model-en-us"
         @Volatile private var model: Model? = null
+        /** The phrase list in use (set when the recogniser is built). */
+        @Volatile var phrases: Set<String> = emptySet()
 
         /**
          * Turns Vosk's JSON into a command phrase, or null for chatter:
@@ -329,6 +332,12 @@ class CommandListener(
             val known = words.filter { it != "[unk]" }
             if (known.isEmpty()) return null
             val hadUnknown = known.size != words.size
+            // Next to unknown speech, only a whole command phrase counts ("[unk] softer is" from a
+            // song or a passenger is dropped), except answers like "sim one" / "cancel".
+            val joined = known.joinToString(" ")
+            if (hadUnknown && joined !in phrases &&
+                known.none { it in setOf("sim", "cancel", "jarvis", "one", "two", "first", "second") }
+            ) return null
             if (hadUnknown && known.size == 1 && known[0] !in setOf("jarvis", "call", "cancel", "one", "two", "first", "second", "sim", "yes", "no")) return null
             val result = obj.optJSONArray("result")
             if (result != null && result.length() > 0) {
