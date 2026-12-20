@@ -4,7 +4,7 @@ name: Deploy backend (Firebase)
 # Needs these repository secrets:
 #   FIREBASE_SERVICE_ACCOUNT  JSON key of a service account with the "Firebase Admin" role
 #   ANTHROPIC_API_KEY         the Claude API key (stored in Google Secret Manager, never in the app)
-# and the repository variable FIREBASE_PROJECT_ID.
+# and the repository variables FIREBASE_PROJECT_ID and (recommended) AI_ALLOWED_EMAILS.
 on:
   workflow_dispatch:
 
@@ -29,7 +29,9 @@ jobs:
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           PROJECT: ${{ vars.FIREBASE_PROJECT_ID }}
+          ALLOWED: ${{ vars.AI_ALLOWED_EMAILS }}
         run: |
+          printf 'ALLOWED_EMAILS=%s\n' "$ALLOWED" > functions/.env
           test -n "$SA" || { echo "Add the FIREBASE_SERVICE_ACCOUNT secret first."; exit 1; }
           test -n "$PROJECT" || { echo "Add the FIREBASE_PROJECT_ID variable first."; exit 1; }
           echo "$SA" > "$RUNNER_TEMP/sa.json"

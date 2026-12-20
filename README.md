@@ -19,6 +19,15 @@ Tap the big **START** button (or the cloud face) before you drive — or long-pr
 
 "Call Amma" calls exactly Amma — it only asks "which one?" when two contacts match equally well. Anything that isn't a command (talking to passengers, the radio) is ignored. Turn on **Only when I say "Jarvis"** if you want it to react only when you start with "Jarvis".
 
+## What's in this repo
+
+| Folder | What it is |
+|---|---|
+| `app/` | The original Android app (Kotlin). Builds **Jarvis-apk** (full) and **Jarvis-Basic-apk**. |
+| `mobile/` | **Jarvis 6**: the React Native app for Android, iPhone and web, with Google sign-in, settings sync and AI answers. On Android it runs the same Kotlin engine. Builds **Jarvis-App-apk** and **Jarvis-web**. |
+| `backend/` | Firebase: your settings (Firestore) and AI answers (a Cloud Function that asks Claude). |
+| `docs/` | [Install the full APK from a computer](docs/INSTALL-FROM-COMPUTER.md) · [Turn on sign-in and AI answers](docs/SETUP-ACCOUNTS.md) |
+
 ## Get the app on your phone
 
 1. On GitHub, open this repo → **Actions** tab → the latest green **Build APK** run.

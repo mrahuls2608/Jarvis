@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { initializeApp } from "firebase-admin/app";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
-import { defineSecret } from "firebase-functions/params";
+import { defineSecret, defineString } from "firebase-functions/params";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { logger } from "firebase-functions/v2";
 import { InputError, answer, parseInput } from "./ask.js";
@@ -10,6 +10,12 @@ initializeApp();
 
 /** Stored in Google Secret Manager, never in the app. */
 const anthropicKey = defineSecret("ANTHROPIC_API_KEY");
+
+/**
+ * Who may use AI answers: comma-separated Google emails (set in backend/functions/.env as
+ * ALLOWED_EMAILS=you@gmail.com). Empty = anyone who signs in to your Firebase project.
+ */
+const allowedEmails = defineString("ALLOWED_EMAILS", { default: "" });
 
 /** Questions per person per day: keeps a runaway loop from running up the bill. */
 const DAILY_LIMIT = 300;
@@ -23,6 +29,11 @@ export const ask = onCall(
   async (request) => {
     const uid = request.auth?.uid;
     if (!uid) throw new HttpsError("unauthenticated", "Sign in to use AI answers.");
+    const allow = allowedEmails.value().split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+    const email = (request.auth?.token.email ?? "").toLowerCase();
+    if (allow.length && (!request.auth?.token.email_verified || !allow.includes(email))) {
+      throw new HttpsError("permission-denied", "AI answers are turned off for this account.");
+    }
 
     let input;
     try {

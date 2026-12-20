@@ -45,9 +45,12 @@ and a daily count of AI questions (max 300 a day, so a bug can't run up a bill).
 The Claude key goes only into Google Secret Manager, used by the backend. It is never in the app.
 
 ## 3. Deploy and rebuild
-1. GitHub → **Actions → Deploy backend (Firebase) → Run workflow**. Wait for the green tick.
-2. **Actions → Jarvis app (React Native) → Run workflow**. This rebuilds the app with sign-in turned on.
-3. Install the new **Jarvis-App-apk**. Open **Settings → Sign in with Google**, then turn on
+1. Recommended: add one more **variable**, `AI_ALLOWED_EMAILS`, set to your Google email
+   (separate several with commas). Then only those accounts can use AI answers. Without it,
+   anyone who signs in to your app can ask questions on your key, up to 300 a day each.
+2. GitHub → **Actions → Deploy backend (Firebase) → Run workflow**. Wait for the green tick.
+3. **Actions → Jarvis app (React Native) → Run workflow**. This rebuilds the app with sign-in turned on.
+4. Install the new **Jarvis-App-apk**. Open **Settings → Sign in with Google**, then turn on
    **AI answers**.
 
 ## iPhone (optional, later)
