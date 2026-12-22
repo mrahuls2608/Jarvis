@@ -671,6 +671,7 @@ class DrivingService : Service(), TextToSpeech.OnInitListener {
             say(Reply("I didn't get that. Say help to hear what I can do."))
             return
         }
+        JarvisSession.add(true, text)
         run(understood.second)
     }
 

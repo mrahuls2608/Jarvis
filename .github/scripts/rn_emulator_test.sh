@@ -47,28 +47,37 @@ type_cmd() {
   adb shell input keyevent 66
   sleep 6
 }
+# Centre of the first element whose accessibility label (content-desc) is exactly $1.
+find_desc() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null
+  local b
+  b=$(grep -o "content-desc=\"$1\"[^>]*bounds=\"\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]\"" ui.xml | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | head -1)
+  [ -z "$b" ] && return 1
+  read -r x1 y1 x2 y2 <<<"$(echo "$b" | tr -c '0-9' ' ')"
+  echo "$(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 ))"
+}
 # Screen recording of the whole demo (stops at 170 s).
 adb shell screenrecord --time-limit 120 --size 720x1520 --bit-rate 1500000 /sdcard/demo.mp4 &
 REC=$!
 sleep 2
 shot home
 
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null
-adb pull /sdcard/ui.xml ui.xml >/dev/null
-B=$(grep -o 'text="▶  START"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' ui.xml | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | head -1)
-echo "START button: ${B:-not found}"
-if [ -n "$B" ]; then
-  read -r x1 y1 x2 y2 <<<"$(echo "$B" | tr -c '0-9' ' ')"
-  adb shell input tap $(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 ))
-fi
+shot welcome
+XY=$(find_xy "Continue without an account") && { adb shell input tap $XY; sleep 3; }
+shot home2
+XY=$(find_desc "Start driving mode") || XY=$(find_xy "START")
+echo "START button: ${XY:-not found}"
+[ -n "$XY" ] && adb shell input tap $XY
 sleep 12
 shot started
 type_cmd "what is the time";  shot time
 type_cmd "what is the date today"; shot date
 type_cmd "volume up"; shot volume
 type_cmd "help"; shot help
-XY=$(find_xy "⚙") && { adb shell input tap $XY; sleep 4; shot settings; adb shell input swipe 540 1600 540 600 600; sleep 3; shot settings2; XY=$(find_xy "← Back") && adb shell input tap $XY; sleep 3; }
-XY=$(find_xy "■  STOP") && { adb shell input tap $XY; sleep 5; shot stopped; }
+type_cmd "take me to phoenix mall"; sleep 2; adb shell am start -n com.jarvis.app/.MainActivity >/dev/null 2>&1; sleep 3; shot map
+XY=$(find_desc "Settings") && { adb shell input tap $XY; sleep 4; shot settings; adb shell input swipe 540 1600 540 600 600; sleep 3; shot settings2; XY=$(find_desc "Back") && adb shell input tap $XY; sleep 3; }
+XY=$(find_desc "Stop driving mode") && { adb shell input tap $XY; sleep 5; shot stopped; }
 kill -INT $REC 2>/dev/null; sleep 4
 adb pull /sdcard/demo.mp4 demo/android-demo.mp4 >/dev/null 2>&1 && ls -la demo
 if [ -s demo/android-demo.mp4 ]; then echo "VIDEO"; base64 -w 100 demo/android-demo.mp4; echo "ENDVIDEO"; fi

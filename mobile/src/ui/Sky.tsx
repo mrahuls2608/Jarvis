@@ -2,8 +2,8 @@ import { StyleSheet } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 
 /** The sky behind everything, as in the original app (night sky in dark mode). */
-export function Sky({ dark }: { dark: boolean }) {
-  const [a, b, c] = dark ? ["#0B2545", "#0D1B33", "#070D18"] : ["#1E9BF0", "#7FCBFF", "#F3F9FF"];
+export function Sky({ dark, deep }: { dark: boolean; deep?: boolean }) {
+  const [a, b, c] = dark ? ["#0B2545", "#0D1B33", "#070D18"] : deep ? ["#1B8FEA", "#2F7BE6", "#2E5FD0"] : ["#1E9BF0", "#7FCBFF", "#F3F9FF"];
   return (
     <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none">
       <Defs>
