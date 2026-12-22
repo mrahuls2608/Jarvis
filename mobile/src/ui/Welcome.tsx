@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
@@ -20,7 +20,8 @@ const FEATURES: { icon: IconName; title: string; sub: string }[] = [
 export function Welcome({ dark, canSignIn, onGoogle, onSkip }: {
   dark: boolean; canSignIn: boolean; onGoogle: () => Promise<void>; onSkip: () => void;
 }) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const compact = height < 760;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const enter = useMemo(() => [0, 1, 2, 3, 4, 5, 6].map((i) => FadeInDown.duration(420).delay(120 + i * 70).easing(EASE_OUT)), []);
@@ -36,9 +37,10 @@ export function Welcome({ dark, canSignIn, onGoogle, onSkip }: {
     <View style={styles.fill}>
       <Sky dark={dark} deep />
       <SafeAreaView style={styles.fill} edges={["top", "bottom"]}>
-        <View style={styles.hero}>
+        <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        <View style={[styles.hero, compact && { height: 190 }]}>
           <View style={styles.road}><Road moving dark={dark} width={Math.min(width, 520)} height={95} /></View>
-          <Animated.View entering={enter[0]} style={styles.above}><CloudFace state="LISTENING" level={0} width={300} height={210} /></Animated.View>
+          <Animated.View entering={enter[0]} style={styles.above}><CloudFace state="LISTENING" level={0} width={compact ? 250 : 300} height={compact ? 170 : 210} /></Animated.View>
         </View>
         <Animated.Text entering={enter[1]} style={styles.title}>Jarvis</Animated.Text>
         <Animated.Text entering={enter[2]} style={styles.tagline}>Your hands-free co-pilot for the road.</Animated.Text>
@@ -64,7 +66,7 @@ export function Welcome({ dark, canSignIn, onGoogle, onSkip }: {
               </>
             )}
           </PressableScale>
-          <PressableScale onPress={() => { tap(); onSkip(); }} style={styles.skip} accessibilityRole="button">
+          <PressableScale onPress={() => { tap(); onSkip(); }} style={styles.skip} accessibilityRole="button" accessibilityLabel="Continue without an account">
             <Text style={styles.skipText}>Continue without an account</Text>
           </PressableScale>
           <Text style={styles.fine}>
@@ -73,6 +75,7 @@ export function Welcome({ dark, canSignIn, onGoogle, onSkip }: {
               : "Google sign-in isn't set up in this build yet. Everything else works without it.")}
           </Text>
         </Animated.View>
+        </ScrollView>
       </SafeAreaView>
     </View>
   );
@@ -91,19 +94,20 @@ function GoogleG() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  scroll: { flexGrow: 1, paddingBottom: 8 },
   hero: { alignItems: "center", justifyContent: "flex-end", height: 240, marginTop: 8 },
   road: { position: "absolute", bottom: 0, left: 0, right: 0, alignItems: "center" },
   above: { zIndex: 1 },
-  title: { color: "#FFFFFF", fontSize: 44, fontWeight: "800", textAlign: "center", marginTop: 18, letterSpacing: -0.5 },
+  title: { color: "#FFFFFF", fontSize: 40, fontWeight: "800", textAlign: "center", marginTop: 12, letterSpacing: -0.5 },
   tagline: { color: "rgba(255,255,255,0.88)", fontSize: 17, textAlign: "center", marginTop: 4, paddingHorizontal: 24 },
-  features: { paddingHorizontal: 20, gap: 10, marginTop: 22 },
-  feature: { flexDirection: "row", alignItems: "center", gap: 14, padding: 14, borderRadius: 18, borderWidth: 1 },
+  features: { paddingHorizontal: 20, gap: 8, marginTop: 18 },
+  feature: { flexDirection: "row", alignItems: "center", gap: 14, padding: 12, borderRadius: 18, borderWidth: 1 },
   glassLight: { backgroundColor: "rgba(255,255,255,0.22)", borderColor: "rgba(255,255,255,0.45)" },
   glassDark: { backgroundColor: "rgba(255,255,255,0.07)", borderColor: "rgba(255,255,255,0.14)" },
   featureIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: "rgba(15,27,45,0.35)", alignItems: "center", justifyContent: "center" },
   featureTitle: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
   featureSub: { color: "rgba(255,255,255,0.85)", fontSize: 14, marginTop: 2, lineHeight: 19 },
-  actions: { marginTop: "auto", paddingHorizontal: 20, paddingBottom: 8, gap: 10 },
+  actions: { marginTop: "auto", paddingTop: 16, paddingHorizontal: 20, gap: 10 },
   google: { height: 56, borderRadius: 28, backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12 },
   googleText: { color: "#1F1F1F", fontSize: 17, fontWeight: "700" },
   skip: { height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: "rgba(255,255,255,0.7)" },

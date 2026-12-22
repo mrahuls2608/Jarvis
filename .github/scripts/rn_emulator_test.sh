@@ -64,7 +64,10 @@ sleep 2
 shot home
 
 shot welcome
-XY=$(find_xy "Continue without an account") && { adb shell input tap $XY; sleep 3; }
+adb shell input swipe 540 1800 540 500 300; sleep 1
+XY=$(find_desc "Continue without an account") || XY=$(find_xy "Continue without an account")
+echo "Skip button: ${XY:-not found}"
+[ -n "$XY" ] && { adb shell input tap $XY; sleep 3; }
 shot home2
 XY=$(find_desc "Start driving mode") || XY=$(find_xy "START")
 echo "START button: ${XY:-not found}"
