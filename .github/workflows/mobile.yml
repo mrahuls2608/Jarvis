@@ -7,6 +7,7 @@ on:
       - "backend/**"
       - "app/src/**"
       - ".github/workflows/mobile.yml"
+      - ".github/scripts/rn_emulator_test.sh"
   workflow_dispatch:
 
 # Firebase web config and Google client IDs are not secrets; set them as repository
