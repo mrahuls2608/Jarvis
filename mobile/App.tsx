@@ -110,7 +110,8 @@ const NAV = /^(?:starting navigation to|tap the notification to start navigation
 function Home({ jarvis, c, dark, userInitial, openSettings }: {
   jarvis: Jarvis; c: Palette; dark: boolean; userInitial: string | null; openSettings: () => void;
 }) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const compact = height < 880;
   const [text, setText] = useState("");
   const list = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const reduced = useReducedMotion();
@@ -140,16 +141,16 @@ function Home({ jarvis, c, dark, userInitial, openSettings }: {
         </PressableScale>
       </View>
 
-      <PressableScale onPress={toggle} style={styles.hero} accessibilityRole="button" accessibilityLabel={jarvis.running ? "Stop driving mode" : "Start driving mode"}>
-        <View style={styles.road}><Road moving={jarvis.running} dark={dark} width={Math.min(width, 520)} height={92} /></View>
-        <View style={styles.above}><CloudFace state={jarvis.state} level={jarvis.level} height={210} width={320} /></View>
+      <PressableScale onPress={toggle} style={[styles.hero, compact && { height: 178 }]} accessibilityRole="button" accessibilityLabel={jarvis.running ? "Stop driving mode" : "Start driving mode"}>
+        <View style={styles.road}><Road moving={jarvis.running} dark={dark} width={Math.min(width, 520)} height={compact ? 74 : 92} /></View>
+        <View style={styles.above}><CloudFace state={jarvis.state} level={jarvis.level} height={compact ? 172 : 210} width={compact ? 270 : 320} /></View>
       </PressableScale>
 
       <View style={[styles.status, dark ? styles.glassDark : styles.statusLight]}>
         <Pulse on={listening} style={[styles.dot, { backgroundColor: DOT[jarvis.state] }]} />
         <Text style={styles.statusText}>{LABEL[jarvis.state]}</Text>
       </View>
-      <View style={styles.waveBox}><Wave state={jarvis.state} level={jarvis.level} width={240} height={40} /></View>
+      <View style={styles.waveBox}><Wave state={jarvis.state} level={jarvis.level} width={240} height={compact ? 30 : 40} /></View>
       <Text style={[styles.live, { color: dark ? c.text : "#0F1B2D" }]} numberOfLines={2}>{jarvis.live ? `“${jarvis.live}”` : " "}</Text>
       {jarvis.hint ? <Animated.Text entering={FadeIn.duration(200)} style={[styles.hint, { color: c.warn }]}>{jarvis.hint}</Animated.Text> : null}
 
