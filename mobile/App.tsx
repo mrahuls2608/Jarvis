@@ -9,7 +9,10 @@ import { firebaseConfigured } from "./src/services/firebase";
 import { signInWithGoogle, signOut, useUser } from "./src/services/auth";
 import { useSettings, type Settings } from "./src/services/settings";
 import { useJarvis, type Jarvis } from "./src/useJarvis";
-import { Orb } from "./src/ui/Orb";
+import { CloudFace } from "./src/ui/CloudFace";
+import { Wave } from "./src/ui/Wave";
+import { Sky } from "./src/ui/Sky";
+import type { EngineState } from "./modules/jarvis-engine";
 import { dark, light, type Palette } from "./src/ui/theme";
 import { HELP } from "./src/brain/assistant";
 
@@ -31,10 +34,12 @@ function Main() {
   const [screen, setScreen] = useState<"home" | "settings">("home");
 
   return (
-    <SafeAreaView style={[styles.fill, { backgroundColor: c.bg }]} edges={["top", "bottom"]}>
-      <StatusBar style={isDark ? "light" : "dark"} />
+    <View style={styles.fill}>
+    <Sky dark={isDark} />
+    <SafeAreaView style={styles.fill} edges={["top", "bottom"]}>
+      <StatusBar style="light" />
       <View style={styles.header}>
-        <Text style={[styles.title, { color: c.text }]}>Jarvis</Text>
+        <Text style={[styles.title, { color: "#FFFFFF" }]}>Jarvis</Text>
         <Pressable onPress={() => setScreen(screen === "home" ? "settings" : "home")} style={[styles.pill, { backgroundColor: c.card, borderColor: c.border }]} accessibilityRole="button">
           <Text style={{ color: c.text, fontWeight: "600" }}>{screen === "home" ? (user ? "⚙︎ Account" : "⚙︎ Settings") : "← Back"}</Text>
         </Pressable>
@@ -45,8 +50,19 @@ function Main() {
         <SettingsScreen settings={settings} update={update} jarvis={jarvis} c={c} user={user ? { name: user.displayName ?? user.email ?? "Signed in", email: user.email } : null} />
       )}
     </SafeAreaView>
+    </View>
   );
 }
+
+const LABEL: Record<EngineState, string> = {
+  OFF: "Tap the cloud to start",
+  STANDBY: "Sleeping · say start",
+  LISTENING: "Listening…",
+  HEARING: "Hearing you…",
+  THINKING: "Thinking…",
+  SPEAKING: "Speaking…",
+  IN_CALL: "On a call",
+};
 
 function Home({ jarvis, c }: { jarvis: Jarvis; c: Palette }) {
   const [text, setText] = useState("");
@@ -64,7 +80,18 @@ function Home({ jarvis, c }: { jarvis: Jarvis; c: Palette }) {
 
   return (
     <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <Orb state={jarvis.state} level={jarvis.level} running={jarvis.running} onPress={() => (jarvis.running ? jarvis.stop() : void jarvis.start())} c={c} />
+      <Pressable
+        onPress={() => (jarvis.running ? jarvis.stop() : void jarvis.start())}
+        style={styles.faceBox}
+        accessibilityRole="button"
+        accessibilityLabel={jarvis.running ? "Stop driving mode" : "Start driving mode"}
+      >
+        <CloudFace state={jarvis.state} level={jarvis.level} height={230} width={340} />
+      </Pressable>
+      <Text style={[styles.stateLabel, { color: c.text }]}>{LABEL[jarvis.state]}</Text>
+      <View style={styles.waveBox}>
+        <Wave state={jarvis.state} level={jarvis.level} />
+      </View>
       <Text style={[styles.live, { color: c.text }]} numberOfLines={2}>{jarvis.live || " "}</Text>
       {jarvis.hint ? <Text style={[styles.hint, { color: c.warn }]}>{jarvis.hint}</Text> : null}
       <FlatList
@@ -224,6 +251,9 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingTop: 8 },
   title: { fontSize: 28, fontWeight: "800" },
   pill: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, borderWidth: 1 },
+  faceBox: { alignItems: "center", marginTop: -8 },
+  stateLabel: { textAlign: "center", fontSize: 16, fontWeight: "700", marginTop: -10 },
+  waveBox: { alignItems: "center", marginTop: 6 },
   live: { textAlign: "center", fontSize: 18, fontStyle: "italic", paddingHorizontal: 24, minHeight: 26 },
   hint: { textAlign: "center", paddingHorizontal: 24, marginTop: 4 },
   chat: { padding: 16, gap: 8, flexGrow: 1 },
