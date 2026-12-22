@@ -283,7 +283,7 @@ function useJsJarvis(settings: Settings, update: (p: Partial<Settings>) => void,
     }
   });
   useSpeechRecognitionEvent("volumechange", (e) => {
-    if (active) setLevel(Math.max(0, Math.min(1, (e.value + 2) / 12)));
+    if (active && typeof e?.value === "number") setLevel(Math.max(0, Math.min(1, (e.value + 2) / 12)));
   });
 
   const stop = useCallback(() => {

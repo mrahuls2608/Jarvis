@@ -183,3 +183,9 @@ jobs:
           target: google_apis
           arch: x86_64
           script: bash .github/scripts/rn_emulator_test.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Jarvis-Android-demo
+          path: demo/
+          if-no-files-found: ignore
