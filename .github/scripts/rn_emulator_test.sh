@@ -7,6 +7,9 @@ adb install -r Jarvis-App.apk || exit 1
 for p in RECORD_AUDIO READ_CONTACTS CALL_PHONE READ_PHONE_STATE READ_CALENDAR POST_NOTIFICATIONS; do
   adb shell pm grant $PKG android.permission.$p 2>/dev/null || true
 done
+adb shell wm size 1080x2280
+adb shell wm density 440
+adb shell settings put secure show_ime_with_hard_keyboard 0 2>/dev/null || true
 adb logcat -c
 adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null
 sleep 25
@@ -26,17 +29,26 @@ find_xy() {
   read -r x1 y1 x2 y2 <<<"$(echo "$b" | tr -c '0-9' ' ')"
   echo "$(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 ))"
 }
+# Centre of the text box (it has no text while empty, so find it by class).
+input_xy() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null
+  local b
+  b=$(grep -o 'class="android.widget.EditText"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' ui.xml | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | head -1)
+  [ -z "$b" ] && return 1
+  read -r x1 y1 x2 y2 <<<"$(echo "$b" | tr -c '0-9' ' ')"
+  echo "$(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 ))"
+}
 type_cmd() {
   local xy
-  xy=$(find_xy "Type a command") || { echo "no input box"; return; }
+  xy=$(input_xy) || { echo "no input box"; return; }
   adb shell input tap $xy; sleep 1
   adb shell input text "$(echo "$1" | sed 's/ /%s/g')"; sleep 1
-  adb shell input keyevent 66; sleep 1
-  adb shell input keyevent 4 2>/dev/null || true   # hide keyboard
-  sleep 5
+  adb shell input keyevent 66
+  sleep 6
 }
 # Screen recording of the whole demo (stops at 170 s).
-adb shell screenrecord --time-limit 170 --bit-rate 6000000 /sdcard/demo.mp4 &
+adb shell screenrecord --time-limit 120 --size 720x1520 --bit-rate 1500000 /sdcard/demo.mp4 &
 REC=$!
 sleep 2
 shot home
@@ -59,6 +71,7 @@ XY=$(find_xy "⚙") && { adb shell input tap $XY; sleep 4; shot settings; adb sh
 XY=$(find_xy "■  STOP") && { adb shell input tap $XY; sleep 5; shot stopped; }
 kill -INT $REC 2>/dev/null; sleep 4
 adb pull /sdcard/demo.mp4 demo/android-demo.mp4 >/dev/null 2>&1 && ls -la demo
+if [ -s demo/android-demo.mp4 ]; then echo "VIDEO"; base64 -w 100 demo/android-demo.mp4; echo "ENDVIDEO"; fi
 
 echo "== Services"
 adb shell dumpsys activity services $PKG | grep -E "ServiceRecord" | head -3 || true
