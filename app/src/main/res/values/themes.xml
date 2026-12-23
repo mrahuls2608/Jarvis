@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="JarvisTheme" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="JarvisTheme" parent="android:Theme.Material.NoActionBar">
         <item name="android:colorPrimary">@color/c_1e9bf0</item>
         <item name="android:colorAccent">@color/c_0a6cff</item>
         <item name="android:windowBackground">@drawable/sky_background</item>
-        <item name="android:statusBarColor">@color/c_1e9bf0</item>
+        <item name="android:statusBarColor">#151116</item>
         <item name="android:navigationBarColor">@color/c_f3f9ff</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 
     <style name="SetupStep">

@@ -60,8 +60,8 @@ class WaveView @JvmOverloads constructor(context: Context, attrs: AttributeSet? 
         val listening = state == JarvisState.LISTENING || state == JarvisState.HEARING
         val speaking = state == JarvisState.SPEAKING
         paint.color = when {
-            listening -> 0xFF0A6CFF.toInt()
-            speaking -> 0xFFFF5A6E.toInt()
+            listening -> 0xFFFF5A4E.toInt()
+            speaking -> 0xFF9CD4FF.toInt()
             state == JarvisState.THINKING -> 0xFFF5B83D.toInt()
             else -> 0x55FFFFFF
         }

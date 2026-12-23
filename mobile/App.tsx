@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch,
   Text, TextInput, useColorScheme, useWindowDimensions, View,
@@ -6,6 +6,9 @@ import {
 import Animated, { FadeIn, FadeInDown, FadeOut, useReducedMotion } from "react-native-reanimated";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { StatusBar } from "expo-status-bar";
+import { useFonts } from "expo-font";
+import { InterTight_700Bold, InterTight_800ExtraBold } from "@expo-google-fonts/inter-tight";
+import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from "@expo-google-fonts/inter";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { firebaseConfigured } from "./src/services/firebase";
 import { signInWithGoogle, signOut, useUser } from "./src/services/auth";
@@ -18,18 +21,25 @@ import { Road } from "./src/ui/Road";
 import { MapCard } from "./src/ui/MapCard";
 import { Pulse } from "./src/ui/Pulse";
 import { Welcome } from "./src/ui/Welcome";
+import { Loader } from "./src/ui/Loader";
 import { Icon, type IconName } from "./src/ui/Icon";
 import { PressableScale } from "./src/ui/PressableScale";
 import { EASE_OUT, tap } from "./src/ui/motion";
 import type { EngineState } from "./modules/jarvis-engine";
-import { dark, light, type Palette } from "./src/ui/theme";
+import { dark, font, light, type Palette } from "./src/ui/theme";
 
 const WELCOMED = "jarvis.welcomed.v1";
 
 export default function App() {
+  const [fontsLoaded, fontError] = useFonts({ InterTight_700Bold, InterTight_800ExtraBold, Inter_400Regular, Inter_500Medium, Inter_600SemiBold });
+  const [loading, setLoading] = useState(true);
+  const done = useCallback(() => setLoading(false), []);
   return (
     <SafeAreaProvider>
-      <Main />
+      <View style={[styles.fill, { backgroundColor: "#0B0D10" }]}>
+        {fontsLoaded || fontError ? <Main /> : null}
+        {loading ? <Loader ready={fontsLoaded || Boolean(fontError)} onDone={done} /> : null}
+      </View>
     </SafeAreaProvider>
   );
 }
@@ -46,7 +56,7 @@ function Main() {
   useEffect(() => { void AsyncStorage.getItem(WELCOMED).then((v) => setWelcomed(v === "1")); }, []);
   const finishWelcome = () => { setWelcomed(true); void AsyncStorage.setItem(WELCOMED, "1"); };
 
-  if (welcomed === null) return <View style={[styles.fill, { backgroundColor: isDark ? "#0B2545" : "#1E9BF0" }]} />;
+  if (welcomed === null) return <View style={[styles.fill, { backgroundColor: "#0B0D10" }]} />;
   if (!welcomed && !user) {
     return (
       <>
@@ -88,7 +98,7 @@ const LABEL: Record<EngineState, string> = {
   IN_CALL: "On a call",
 };
 const DOT: Record<EngineState, string> = {
-  OFF: "#9AA8BC", STANDBY: "#3DD68C", LISTENING: "#3D8BFF", HEARING: "#3D8BFF", THINKING: "#F5B83D", SPEAKING: "#FF6369", IN_CALL: "#3DD68C",
+  OFF: "#A9B0BB", STANDBY: "#2FA866", LISTENING: "#FF5A4E", HEARING: "#FF5A4E", THINKING: "#FFB38A", SPEAKING: "#9CD4FF", IN_CALL: "#2FA866",
 };
 
 const CHIPS: { icon: IconName; label: string; say: string }[] = [
@@ -151,7 +161,7 @@ function Home({ jarvis, c, dark, userInitial, openSettings }: {
         <Text style={styles.statusText}>{LABEL[jarvis.state]}</Text>
       </View>
       <View style={styles.waveBox}><Wave state={jarvis.state} level={jarvis.level} width={240} height={compact ? 30 : 40} /></View>
-      <Text style={[styles.live, { color: dark ? c.text : "#0F1B2D" }]} numberOfLines={2}>{jarvis.live ? `“${jarvis.live}”` : " "}</Text>
+      <Text style={[styles.live, { color: dark ? c.text : "#FFFFFF" }]} numberOfLines={2}>{jarvis.live ? `“${jarvis.live}”` : " "}</Text>
       {jarvis.hint ? <Animated.Text entering={FadeIn.duration(200)} style={[styles.hint, { color: c.warn }]}>{jarvis.hint}</Animated.Text> : null}
 
       <ScrollView ref={list} style={styles.fill} contentContainerStyle={styles.chat} keyboardShouldPersistTaps="handled">
@@ -178,7 +188,7 @@ function Home({ jarvis, c, dark, userInitial, openSettings }: {
           return (
             <Animated.View key={`${m.time}-${i}`} entering={bubbleIn}
               style={[styles.bubble, m.fromUser ? [styles.mine, { backgroundColor: c.userBubble }] : [styles.theirs, { backgroundColor: c.jarvisBubble, borderColor: c.border }]]}>
-              <Text style={{ color: m.fromUser ? c.onAccent : c.text, fontSize: 16, lineHeight: 22 }}>{m.text}</Text>
+              <Text style={{ color: m.fromUser ? c.onAccent : c.text, fontSize: 16, lineHeight: 22, fontFamily: font.body }}>{m.text}</Text>
             </Animated.View>
           );
         })}
@@ -188,7 +198,7 @@ function Home({ jarvis, c, dark, userInitial, openSettings }: {
         {CHIPS.map((ch) => (
           <PressableScale key={ch.label} onPress={() => { tap(); send(ch.say); }} style={[styles.chip, { backgroundColor: c.card, borderColor: c.border }]} accessibilityRole="button" accessibilityLabel={ch.label}>
             <Icon name={ch.icon} size={16} color={c.accent} />
-            <Text style={{ color: c.text, fontWeight: "600" }}>{ch.label}</Text>
+            <Text style={{ color: c.text, fontWeight: "600", fontFamily: font.semibold }}>{ch.label}</Text>
           </PressableScale>
         ))}
       </ScrollView>
@@ -299,13 +309,13 @@ function SettingsScreen({ settings, update, jarvis, c, user, back }: {
           <Text style={{ color: c.text, fontWeight: "600" }}>Wake word</Text>
           <TextInput value={wake} onChangeText={setWake} onEndEditing={() => wake.trim() && update({ wakeWord: wake.trim() })} onSubmitEditing={() => wake.trim() && update({ wakeWord: wake.trim() })} style={field} autoCapitalize="none" maxLength={40} />
           <Row label="Only when I say the wake word" sub="Ignore everything else I say." c={c}>
-            <Switch value={settings.wakeWordOnly} onValueChange={(v) => { tap(); update({ wakeWordOnly: v }); }} />
+            <Switch trackColor={{ true: c.accent, false: c.border }} thumbColor="#FFFFFF" value={settings.wakeWordOnly} onValueChange={(v) => { tap(); update({ wakeWordOnly: v }); }} />
           </Row>
         </Section>
 
         <Section icon="sparkles" title="AI answers" c={c} index={2}>
           <Row label="Answer other questions with AI" sub={"Say \"Jarvis, …\" then any question. Your question (and the last few lines of this drive's chat) goes to the AI over the internet; nothing is stored."} c={c}>
-            <Switch value={settings.aiAnswers} onValueChange={(v) => { tap(); update({ aiAnswers: v }); }} disabled={!user} />
+            <Switch trackColor={{ true: c.accent, false: c.border }} thumbColor="#FFFFFF" value={settings.aiAnswers} onValueChange={(v) => { tap(); update({ aiAnswers: v }); }} disabled={!user} />
           </Row>
           {!user ? <Text style={{ color: c.sub }}>Sign in to turn this on.</Text> : null}
         </Section>
@@ -343,21 +353,21 @@ function SettingsScreen({ settings, update, jarvis, c, user, back }: {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, paddingTop: 8 },
-  hello: { color: "rgba(255,255,255,0.85)", fontSize: 14, fontWeight: "600" },
-  title: { color: "#FFFFFF", fontSize: 30, fontWeight: "800", letterSpacing: -0.5 },
+  hello: { color: "#C9CED6", fontSize: 14, fontFamily: font.medium, fontWeight: "600" },
+  title: { color: "#FFFFFF", fontSize: 32, fontFamily: font.display, fontWeight: "800", letterSpacing: -1 },
   round: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", borderWidth: 1 },
-  glassLight: { backgroundColor: "rgba(255,255,255,0.22)", borderColor: "rgba(255,255,255,0.5)" },
+  glassLight: { backgroundColor: "rgba(255,255,255,0.1)", borderColor: "rgba(255,255,255,0.2)" },
   glassDark: { backgroundColor: "rgba(255,255,255,0.08)", borderColor: "rgba(255,255,255,0.16)" },
-  initial: { color: "#FFFFFF", fontSize: 18, fontWeight: "800" },
+  initial: { color: "#FFFFFF", fontSize: 18, fontFamily: font.display, fontWeight: "800" },
   hero: { alignItems: "center", justifyContent: "flex-end", height: 220 },
   road: { position: "absolute", bottom: 0, alignItems: "center", left: 0, right: 0 },
   above: { zIndex: 1 },
   status: { alignSelf: "center", flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 18, borderWidth: 1, marginTop: 4 },
-  statusLight: { backgroundColor: "rgba(15,27,45,0.45)", borderColor: "rgba(255,255,255,0.25)" },
-  statusText: { color: "#FFFFFF", fontWeight: "700", fontSize: 15 },
+  statusLight: { backgroundColor: "rgba(11,13,16,0.55)", borderColor: "rgba(255,255,255,0.18)" },
+  statusText: { color: "#FFFFFF", fontFamily: font.semibold, fontWeight: "700", fontSize: 15 },
   dot: { width: 9, height: 9, borderRadius: 5 },
   waveBox: { alignItems: "center", marginTop: 6 },
-  live: { textAlign: "center", fontSize: 17, fontStyle: "italic", paddingHorizontal: 24, minHeight: 24 },
+  live: { textAlign: "center", fontSize: 17, fontFamily: font.medium, paddingHorizontal: 24, minHeight: 24 },
   hint: { textAlign: "center", paddingHorizontal: 24, marginTop: 4 },
   chat: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8, gap: 8, flexGrow: 1 },
   bubble: { maxWidth: "82%", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20 },
@@ -368,15 +378,15 @@ const styles = StyleSheet.create({
   chip: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, height: 38, borderRadius: 19, borderWidth: 1 },
   bottom: { paddingHorizontal: 16, paddingBottom: 8, gap: 10 },
   inputBar: { flexDirection: "row", alignItems: "center", borderRadius: 26, borderWidth: 1, paddingLeft: 16, paddingRight: 6, paddingVertical: 6 },
-  input: { flex: 1, fontSize: 16, paddingVertical: 8 },
+  input: { flex: 1, fontSize: 16, fontFamily: font.body, paddingVertical: 8 },
   send: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   big: { height: 62, borderRadius: 31, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 12 },
-  bigText: { color: "#FFFFFF", fontSize: 21, fontWeight: "800", letterSpacing: 1.5 },
+  bigText: { color: "#FFFFFF", fontSize: 20, fontFamily: font.display, fontWeight: "800", letterSpacing: 2 },
   settings: { padding: 16, gap: 12 },
   card: { borderRadius: 22, borderWidth: 1, padding: 16, gap: 6 },
   cardHead: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 6 },
   cardIcon: { width: 32, height: 32, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  cardTitle: { fontSize: 17, fontWeight: "700", flex: 1 },
+  cardTitle: { fontSize: 17, fontFamily: font.heading, fontWeight: "700", flex: 1 },
   row: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 8 },
   field: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 11, fontSize: 16, marginTop: 4 },
   button: { marginTop: 10, borderWidth: 1, borderRadius: 16, paddingVertical: 13, alignItems: "center" },

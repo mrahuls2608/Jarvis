@@ -328,8 +328,8 @@ class MainActivity : Activity() {
 
     private fun renderStatus(state: JarvisState) {
         val (label, color, title) = when (state) {
-            JarvisState.OFF -> Triple("Sleeping", 0xFFB9D7F2.toInt(), "Hi, I'm Jarvis")
-            JarvisState.STANDBY -> Triple("Stopped", 0xFFB9D7F2.toInt(), "Say “start” to wake me")
+            JarvisState.OFF -> Triple("Sleeping", 0xFFA9B0BB.toInt(), "Hi, I'm Jarvis")
+            JarvisState.STANDBY -> Triple("Stopped", 0xFFA9B0BB.toInt(), "Say “start” to wake me")
             JarvisState.LISTENING -> Triple("Listening", 0xFF34D399.toInt(), "I'm listening")
             JarvisState.HEARING -> Triple("Hearing you", 0xFF34D399.toInt(), "Go ahead…")
             JarvisState.THINKING -> Triple("Thinking", 0xFFFBBF24.toInt(), "One sec…")
@@ -351,7 +351,7 @@ class MainActivity : Activity() {
         bigText.text = if (running) "STOP" else "START"
         bigIcon.setImageResource(if (running) R.drawable.ic_stop else R.drawable.ic_mic)
         if (Build.VERSION.SDK_INT >= 28) {
-            val glow = if (running) 0xFFFF4D5E.toInt() else 0xFF0A6CFF.toInt()
+            val glow = if (running) 0xFFFF5A4E.toInt() else 0xFF9CD4FF.toInt()
             bigButton.outlineSpotShadowColor = glow
             bigButton.outlineAmbientShadowColor = glow
         }
@@ -462,7 +462,7 @@ class MainActivity : Activity() {
         }
         for (i in 0 until 3) {
             val d = View(this).apply {
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF1E9BF0.toInt()) }
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFF5A4E.toInt()) }
             }
             pill.addView(d, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(5) })
             dotAnimators += ObjectAnimator.ofFloat(d, "alpha", 1f, 0.2f).apply {
@@ -519,7 +519,7 @@ class MainActivity : Activity() {
             }
             chip.addView(ImageView(this).apply {
                 setImageResource(icon)
-                setColorFilter(0xFF1E9BF0.toInt())
+                setColorFilter(0xFFFF5A4E.toInt())
             }, LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(7) })
             chip.addView(TextView(this).apply {
                 text = label

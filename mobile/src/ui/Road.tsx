@@ -27,7 +27,7 @@ export function Road({ moving, dark, width, height = 130 }: { moving: boolean; d
   const top = width * 0.07;   // half-width of the road at the horizon
   const bottom = width * 0.4; // half-width at the bottom edge
   const cx = width / 2;
-  const asphalt = dark ? ["#1B2640", "#2B3A5C"] : ["#4D5F80", "#33425E"];
+  const asphalt = dark ? ["#15181D", "#262A31"] : ["#2A2428", "#3A3236"];
 
   return (
     <View pointerEvents="none" style={{ width, height }}>

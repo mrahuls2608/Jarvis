@@ -21,7 +21,7 @@ export const defaultSettings: Settings = {
   home: "",
   office: "",
   aiAnswers: false,
-  theme: "auto",
+  theme: "dark",
 };
 
 const KEY = "jarvis.settings.v1";

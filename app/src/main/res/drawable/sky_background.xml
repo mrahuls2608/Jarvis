@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient android:angle="270" android:type="linear" android:startColor="@color/c_ff1e9bf0" android:centerColor="@color/c_ff7fcbff" android:endColor="@color/c_fff3f9ff" android:centerY="0.42" />
-</shape>
+<!-- Night Drive background: near-black with a soft red glow from the top, like tail lights at dusk. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape><gradient android:angle="270" android:startColor="#FF151116" android:centerColor="#FF0E1014" android:endColor="#FF0B0D10" android:centerY="0.4" /></shape></item>
+    <item><shape><gradient android:type="radial" android:gradientRadius="420dp" android:centerX="0.5" android:centerY="0.0" android:startColor="#40FF5A4E" android:endColor="#00FF5A4E" /></shape></item>
+</layer-list>

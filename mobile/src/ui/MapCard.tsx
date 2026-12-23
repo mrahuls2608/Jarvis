@@ -29,10 +29,10 @@ export function MapCard({ place, c, dark, pending }: { place: string; c: Palette
   const routeProps = useAnimatedProps(() => ({ strokeDashoffset: draw.get() }));
   const pinStyle = useAnimatedStyle(() => ({ opacity: pinOpacity.get(), transform: [{ translateY: pin.get() }] }));
 
-  const land = dark ? "#16213A" : "#EEF3EA";
-  const street = dark ? "#26344F" : "#FFFFFF";
-  const park = dark ? "#1C3A33" : "#CFE8C9";
-  const water = dark ? "#18304F" : "#BFDBF7";
+  const land = dark ? "#12151A" : "#EEF3EA";
+  const street = dark ? "#262B33" : "#FFFFFF";
+  const park = dark ? "#16261F" : "#CFE8C9";
+  const water = dark ? "#13202E" : "#BFDBF7";
 
   return (
     <Animated.View entering={FadeInDown.duration(250).easing(EASE_OUT)} style={[styles.card, { backgroundColor: c.card, borderColor: c.border }]}>
@@ -51,7 +51,7 @@ export function MapCard({ place, c, dark, pending }: { place: string; c: Palette
         </Svg>
         <Animated.View style={[styles.pin, pinStyle]}>
           <Svg width={28} height={36} viewBox="0 0 28 36">
-            <Path d="M14 35s12-11.6 12-21A12 12 0 0 0 2 14c0 9.4 12 21 12 21z" fill="#E5484D" stroke="#FFFFFF" strokeWidth={2} />
+            <Path d="M14 35s12-11.6 12-21A12 12 0 0 0 2 14c0 9.4 12 21 12 21z" fill="#FF5A4E" stroke="#FFFFFF" strokeWidth={2} />
             <Circle cx={14} cy={14} r={4.5} fill="#FFFFFF" />
           </Svg>
         </Animated.View>

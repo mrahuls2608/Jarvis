@@ -25,8 +25,11 @@ Tap the big **START** button (or the cloud face) before you drive — or long-pr
 |---|---|
 | `app/` | The original Android app (Kotlin). Builds **Jarvis-apk** (full) and **Jarvis-Basic-apk**. |
 | `mobile/` | **Jarvis 6**: the React Native app for Android, iPhone and web, with Google sign-in, settings sync and AI answers. On Android it runs the same Kotlin engine. Builds **Jarvis-App-apk** and **Jarvis-web**. |
+| `website/` | The animated landing page (open `website/index.html` in a browser). |
 | `backend/` | Firebase: your settings (Firestore) and AI answers (a Cloud Function that asks Claude). |
 | `docs/` | [Install the full APK from a computer](docs/INSTALL-FROM-COMPUTER.md) · [Turn on sign-in and AI answers](docs/SETUP-ACCOUNTS.md) · Demo videos: [web](docs/demo/jarvis-demo-web.mp4), [Android](docs/demo/jarvis-demo-android.mp4), [ad](docs/demo/jarvis-ad.mp4) · [screenshots](docs/demo/screenshots) |
+
+All three (Android app, React Native app and website) share the **Night Drive** look: near-black background, red accent `#FF5A4E`, sky blue `#9CD4FF`, Inter Tight headings. The cloud is still green when Jarvis is off and red when it's on.
 
 ## Get the app on your phone
 

@@ -29,7 +29,7 @@ export function Wave({ state, level, width = 220, height = 44 }: {
   const mid = height / 2;
   const listening = state === "LISTENING" || state === "HEARING";
   const speaking = state === "SPEAKING";
-  const color = listening ? "#0A6CFF" : speaking ? "#FF5A6E" : state === "THINKING" ? "#F5B83D" : "rgba(255,255,255,0.33)";
+  const color = listening ? "#FF5A4E" : speaking ? "#9CD4FF" : state === "THINKING" ? "#FFB38A" : "rgba(255,255,255,0.33)";
 
   return (
     <Svg width={width} height={height}>

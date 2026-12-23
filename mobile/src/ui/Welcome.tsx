@@ -1,14 +1,16 @@
-import { useMemo, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import Animated, { FadeInDown } from "react-native-reanimated";
+import { useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import Animated, { Easing, FadeInDown, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
-import Svg, { Path } from "react-native-svg";
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import { CloudFace } from "./CloudFace";
 import { Icon, type IconName } from "./Icon";
 import { PressableScale } from "./PressableScale";
-import { Road } from "./Road";
-import { Sky } from "./Sky";
+import { font } from "./theme";
 import { EASE_OUT, tap } from "./motion";
+
+const WORDS = ["your calls.", "your music.", "your maps.", "your day."];
+const HERO = require("../../assets/hero.jpg");
 
 const FEATURES: { icon: IconName; title: string; sub: string }[] = [
   { icon: "mic", title: "Just talk", sub: "Calls, music, maps, time and your calendar." },
@@ -20,11 +22,24 @@ const FEATURES: { icon: IconName; title: string; sub: string }[] = [
 export function Welcome({ dark, canSignIn, onGoogle, onSkip }: {
   dark: boolean; canSignIn: boolean; onGoogle: () => Promise<void>; onSkip: () => void;
 }) {
-  const { width, height } = useWindowDimensions();
+  const { height } = useWindowDimensions();
   const compact = height < 760;
+  const reduced = useReducedMotion();
+  const zoom = useSharedValue(1.18);
+  const [word, setWord] = useState(0);
+  useEffect(() => {
+    // The photo pulls back into place, then drifts slowly (Ken Burns); the last words of the headline keep changing.
+    zoom.value = reduced ? 1 : withTiming(1, { duration: 2200, easing: Easing.out(Easing.cubic) }, () => {
+      zoom.value = withRepeat(withTiming(1.1, { duration: 22000, easing: Easing.inOut(Easing.sin) }), -1, true);
+    });
+    if (reduced) return;
+    const id = setInterval(() => setWord((w) => (w + 1) % WORDS.length), 2600);
+    return () => clearInterval(id);
+  }, [reduced, zoom]);
+  const photo = useAnimatedStyle(() => ({ transform: [{ scale: zoom.value }] }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const enter = useMemo(() => [0, 1, 2, 3, 4, 5, 6].map((i) => FadeInDown.duration(420).delay(120 + i * 70).easing(EASE_OUT)), []);
+  const enter = useMemo(() => [0, 1, 2, 3, 4, 5, 6].map((i) => FadeInDown.duration(600).delay(150 + i * 110).easing(EASE_OUT)), []);
 
   const google = async () => {
     tap();
@@ -35,15 +50,21 @@ export function Welcome({ dark, canSignIn, onGoogle, onSkip }: {
 
   return (
     <View style={styles.fill}>
-      <Sky dark={dark} deep />
+      <Animated.View style={[StyleSheet.absoluteFill, photo]}>
+        <Image source={HERO} style={styles.photo} resizeMode="cover" accessibilityLabel="A driver's hands on the steering wheel at dusk" />
+      </Animated.View>
+      <Shade />
       <SafeAreaView style={styles.fill} edges={["top", "bottom"]}>
         <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={[styles.hero, compact && { height: 190 }]}>
-          <View style={styles.road}><Road moving dark={dark} width={Math.min(width, 520)} height={95} /></View>
-          <Animated.View entering={enter[0]} style={styles.above}><CloudFace state="LISTENING" level={0} width={compact ? 250 : 300} height={compact ? 170 : 210} /></Animated.View>
-        </View>
-        <Animated.Text entering={enter[1]} style={styles.title}>Jarvis</Animated.Text>
-        <Animated.Text entering={enter[2]} style={styles.tagline}>Your hands-free co-pilot for the road.</Animated.Text>
+        <Animated.View entering={enter[0]} style={styles.brand}>
+          <CloudFace state="LISTENING" level={0} width={compact ? 92 : 112} height={compact ? 70 : 84} />
+          <Text style={styles.brandText}>Jarvis</Text>
+        </Animated.View>
+        <Animated.View entering={enter[1]} style={styles.head}>
+          <Text style={[styles.title, compact && { fontSize: 36, lineHeight: 38 }]}>Hands on the wheel.{"\n"}Jarvis handles</Text>
+          <Animated.Text key={word} entering={reduced ? undefined : FadeInDown.duration(500).easing(EASE_OUT)} style={[styles.title, styles.hot, compact && { fontSize: 36, lineHeight: 38 }]}>{WORDS[word]}</Animated.Text>
+        </Animated.View>
+        <Animated.Text entering={enter[2]} style={styles.tagline}>A voice co-pilot for your drive. Works offline and stores nothing.</Animated.Text>
 
         <View style={styles.features}>
           {FEATURES.map((f, i) => (
@@ -66,7 +87,7 @@ export function Welcome({ dark, canSignIn, onGoogle, onSkip }: {
               </>
             )}
           </PressableScale>
-          <PressableScale onPress={() => { tap(); onSkip(); }} style={styles.skip} accessibilityRole="button" accessibilityLabel="Continue without an account">
+          <PressableScale onPress={() => { tap(); onSkip(); }} style={[styles.skip, !canSignIn && styles.skipHot]} accessibilityRole="button" accessibilityLabel="Continue without an account">
             <Text style={styles.skipText}>Continue without an account</Text>
           </PressableScale>
           <Text style={styles.fine}>
@@ -78,6 +99,22 @@ export function Welcome({ dark, canSignIn, onGoogle, onSkip }: {
         </ScrollView>
       </SafeAreaView>
     </View>
+  );
+}
+
+/** Darkens the photo so white text stays readable: stronger at the bottom where the buttons sit. */
+function Shade() {
+  return (
+    <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" preserveAspectRatio="none">
+      <Defs>
+        <LinearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor="#0B0D10" stopOpacity={0.55} />
+          <Stop offset="0.45" stopColor="#0B0D10" stopOpacity={0.7} />
+          <Stop offset="1" stopColor="#0B0D10" stopOpacity={0.97} />
+        </LinearGradient>
+      </Defs>
+      <Rect x="0" y="0" width="100%" height="100%" fill="url(#shade)" />
+    </Svg>
   );
 }
 
@@ -93,24 +130,27 @@ function GoogleG() {
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
+  fill: { flex: 1, backgroundColor: "transparent" },
+  photo: { width: "100%", height: "100%" },
+  brand: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 14, marginTop: 6 },
+  brandText: { color: "#FFFFFF", fontSize: 24, fontFamily: font.display, fontWeight: "800", letterSpacing: -0.5 },
+  head: { paddingHorizontal: 22, marginTop: 18 },
+  hot: { color: "#FF5A4E" },
   scroll: { flexGrow: 1, paddingBottom: 8 },
-  hero: { alignItems: "center", justifyContent: "flex-end", height: 240, marginTop: 8 },
-  road: { position: "absolute", bottom: 0, left: 0, right: 0, alignItems: "center" },
-  above: { zIndex: 1 },
-  title: { color: "#FFFFFF", fontSize: 40, fontWeight: "800", textAlign: "center", marginTop: 12, letterSpacing: -0.5 },
-  tagline: { color: "rgba(255,255,255,0.88)", fontSize: 17, textAlign: "center", marginTop: 4, paddingHorizontal: 24 },
+  title: { color: "#FFFFFF", fontSize: 42, lineHeight: 44, fontFamily: font.display, fontWeight: "800", letterSpacing: -1.2 },
+  tagline: { color: "#C9CED6", fontSize: 16, lineHeight: 23, marginTop: 12, paddingHorizontal: 22, fontFamily: font.body },
   features: { paddingHorizontal: 20, gap: 8, marginTop: 18 },
   feature: { flexDirection: "row", alignItems: "center", gap: 14, padding: 12, borderRadius: 18, borderWidth: 1 },
-  glassLight: { backgroundColor: "rgba(255,255,255,0.22)", borderColor: "rgba(255,255,255,0.45)" },
-  glassDark: { backgroundColor: "rgba(255,255,255,0.07)", borderColor: "rgba(255,255,255,0.14)" },
-  featureIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: "rgba(15,27,45,0.35)", alignItems: "center", justifyContent: "center" },
-  featureTitle: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
-  featureSub: { color: "rgba(255,255,255,0.85)", fontSize: 14, marginTop: 2, lineHeight: 19 },
+  glassLight: { backgroundColor: "rgba(18,21,26,0.6)", borderColor: "rgba(255,255,255,0.12)" },
+  glassDark: { backgroundColor: "rgba(18,21,26,0.6)", borderColor: "rgba(255,255,255,0.12)" },
+  featureIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: "#FF5A4E", alignItems: "center", justifyContent: "center" },
+  featureTitle: { color: "#FFFFFF", fontSize: 16, fontFamily: font.heading, fontWeight: "700" },
+  featureSub: { color: "#B8BEC8", fontSize: 14, fontFamily: font.body, marginTop: 2, lineHeight: 19 },
   actions: { marginTop: "auto", paddingTop: 16, paddingHorizontal: 20, gap: 10 },
   google: { height: 56, borderRadius: 28, backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12 },
-  googleText: { color: "#1F1F1F", fontSize: 17, fontWeight: "700" },
-  skip: { height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", borderWidth: 1.5, borderColor: "rgba(255,255,255,0.7)" },
-  skipText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
-  fine: { color: "rgba(255,255,255,0.8)", fontSize: 13, textAlign: "center", lineHeight: 18 },
+  googleText: { color: "#1F1F1F", fontSize: 17, fontFamily: font.semibold, fontWeight: "700" },
+  skip: { height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(255,255,255,0.3)", backgroundColor: "rgba(255,255,255,0.06)" },
+  skipHot: { backgroundColor: "#FF5A4E", borderColor: "#FF5A4E" },
+  skipText: { color: "#FFFFFF", fontSize: 16, fontFamily: font.semibold, fontWeight: "700" },
+  fine: { color: "#A9B0BB", fontSize: 13, fontFamily: font.body, textAlign: "center", lineHeight: 18 },
 });

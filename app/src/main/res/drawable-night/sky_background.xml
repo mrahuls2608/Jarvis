@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Night sky: deep navy, so light text stays readable. -->
-    <gradient android:angle="270" android:type="linear" android:startColor="#FF0B2545" android:centerColor="#FF0D1B33" android:endColor="#FF070D18" android:centerY="0.42" />
-</shape>
