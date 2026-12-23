@@ -1,4 +1,36 @@
-# Jarvis – voice driving mode for Android
+<p align="center">
+  <img src="docs/media/banner.svg" alt="Jarvis: hands on the wheel, Jarvis handles your calls, music, maps and day" width="100%">
+</p>
+
+<p align="center">
+  <b>Jarvis</b> is a hands-free voice co-pilot for driving. Start it once, lock the phone, and just talk.<br>
+  It answers out loud, works offline and stores nothing.
+</p>
+
+<p align="center">
+  <a href="#get-the-app-on-your-phone"><img alt="Android" src="https://img.shields.io/badge/Android-full%20app-FF5A4E?style=for-the-badge&labelColor=171B21"></a>
+  <a href="mobile/README.md"><img alt="iPhone and web" src="https://img.shields.io/badge/iPhone%20%26%20web-React%20Native-9CD4FF?style=for-the-badge&labelColor=171B21"></a>
+  <a href="#privacy"><img alt="Privacy" src="https://img.shields.io/badge/privacy-stores%20nothing-2FA866?style=for-the-badge&labelColor=171B21"></a>
+</p>
+
+<table>
+  <tr>
+    <th>Website</th>
+    <th>App</th>
+    <th>On Android</th>
+  </tr>
+  <tr>
+    <td><img src="docs/media/website.gif" alt="The animated landing page: loading screen, then the hero with a voice orb and live transcript" width="520"></td>
+    <td><img src="docs/media/app.gif" alt="The app: tap the cloud, ask the time, navigate, change the wake word" width="220"></td>
+    <td><img src="docs/media/android.gif" alt="The same app running on an Android emulator" width="200"></td>
+  </tr>
+</table>
+
+**Watch:** [full demo film (2½ min, with music)](docs/demo/jarvis-demo.mp4) · [website tour](docs/demo/jarvis-website.mp4) · [app walkthrough](docs/demo/jarvis-app-web.mp4) · [real Android run](docs/demo/jarvis-app-android.mp4) · [all screenshots](docs/demo/screenshots) · [contact sheet](docs/demo/jarvis-contact-sheet.png)
+
+<sub>In the website and app videos the voice is simulated in the browser; Jarvis's replies are real. The Android video is a real emulator run with typed commands.</sub>
+
+## What you can say
 
 Tap the big **START** button (or the cloud face) before you drive — or long-press the Jarvis icon → **Start driving** — then just talk. Jarvis answers **out loud** every time, so you never need to read the screen. It keeps listening with the screen off.
 
@@ -27,11 +59,15 @@ Tap the big **START** button (or the cloud face) before you drive — or long-pr
 | `mobile/` | **Jarvis 6**: the React Native app for Android, iPhone and web, with Google sign-in, settings sync and AI answers. On Android it runs the same Kotlin engine. Builds **Jarvis-App-apk** and **Jarvis-web**. |
 | `website/` | The animated landing page (open `website/index.html` in a browser). |
 | `backend/` | Firebase: your settings (Firestore) and AI answers (a Cloud Function that asks Claude). |
-| `docs/` | [Install the full APK from a computer](docs/INSTALL-FROM-COMPUTER.md) · [Turn on sign-in and AI answers](docs/SETUP-ACCOUNTS.md) · Demo videos: [web](docs/demo/jarvis-demo-web.mp4), [Android](docs/demo/jarvis-demo-android.mp4), [ad](docs/demo/jarvis-ad.mp4) · [screenshots](docs/demo/screenshots) |
+| `docs/` | [Install the full APK from a computer](docs/INSTALL-FROM-COMPUTER.md) · [Turn on sign-in and AI answers](docs/SETUP-ACCOUNTS.md) · [demo videos and screenshots](docs/demo) |
+
+<p align="center"><img src="docs/demo/jarvis-contact-sheet.png" alt="Screens of the website, the app on the web and the app on Android" width="100%"></p>
 
 All three (Android app, React Native app and website) share the **Night Drive** look: near-black background, red accent `#FF5A4E`, sky blue `#9CD4FF`, Inter Tight headings. The cloud is still green when Jarvis is off and red when it's on.
 
 ## Get the app on your phone
+
+<img src="docs/media/steps-phone.svg" alt="Steps: Actions tab, download, install, allow permissions, drive" width="100%">
 
 1. On GitHub, open this repo → **Actions** tab → the latest green **Build APK** run.
 2. Under **Artifacts**, download **Jarvis-apk** (a zip). Unzip it to get `Jarvis.apk`.

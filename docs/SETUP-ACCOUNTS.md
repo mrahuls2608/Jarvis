@@ -1,5 +1,7 @@
 # Turn on sign-in, settings sync and AI answers
 
+<img src="media/steps-accounts.svg" alt="Steps: Firebase, GitHub variables, deploy, rebuild, sign in" width="100%">
+
 Jarvis works without any of this. Do these steps once, on a computer, when you want:
 - **Sign in with Google**, with your settings (wake word, Home/Office, theme) on every phone
 - **AI answers**: say "Jarvis, …" and ask anything that isn't a command
@@ -52,6 +54,8 @@ The Claude key goes only into Google Secret Manager, used by the backend. It is 
 3. **Actions → Jarvis app (React Native) → Run workflow**. This rebuilds the app with sign-in turned on.
 4. Install the new **Jarvis-App-apk**. Open **Settings → Sign in with Google**, then turn on
    **AI answers**.
+
+<p align="center"><img src="demo/screenshots/web-02-welcome.png" alt="The welcome screen with Continue with Google" width="240"> <img src="demo/screenshots/web-11-settings.png" alt="Settings with Account and AI answers" width="240"></p>
 
 ## iPhone (optional, later)
 An iPhone build needs an **Apple Developer account** ($99 a year) and a free **Expo account**.

@@ -1,5 +1,7 @@
 # Jarvis app (React Native / Expo)
 
+<p align="center"><img src="../docs/media/app.gif" alt="The app: loading screen, tap the cloud, ask the time, navigate" width="260"></p>
+
 One app for Android, iPhone and web. Adds Google sign-in, settings sync and AI answers.
 
 | | Android | iPhone | Web |

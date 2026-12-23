@@ -1,5 +1,7 @@
 # Install the full Jarvis from a computer (USB cable)
 
+<img src="media/steps-install.svg" alt="Steps: platform-tools, USB debugging, download, adb install, allow access" width="100%">
+
 The full version reads Google Maps (next turn, time to reach), the song name and WhatsApp/SMS
 messages. Your phone's Play Protect blocks it when you install the APK on the phone itself.
 Installing it from a computer with a USB cable usually gets past that block.
@@ -41,3 +43,5 @@ If it says *INSTALL_FAILED_UPDATE_INCOMPATIBLE*, run `adb uninstall com.jarvis.d
 3. Then also set **Settings → Apps → Jarvis → Battery → Unrestricted**.
 
 You can now unplug the phone and turn **USB debugging** off again.
+
+<p align="center"><img src="media/android.gif" alt="Jarvis running on Android: tap the cloud, then talk" width="240"></p>

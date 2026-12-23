@@ -1,5 +1,7 @@
 # Jarvis website
 
+<img src="../docs/media/website.gif" alt="The landing page: loading sequence, then the animated hero" width="100%">
+
 The landing page for Jarvis: one file (`index.html`) plus the photos in `img/`.
 
 - Open `index.html` in any browser to see it. Nothing needs to be installed or hosted.
